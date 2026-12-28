@@ -22,6 +22,9 @@ var rpm := 1000.0
 var damage := 0.0
 var surface := "terra"
 var frozen_controls := true
+var slip := 0.0
+var _dust := CPUParticles3D.new()
+var _dust_mat := StandardMaterial3D.new()
 var _steer := 0.0
 var _last_vel := Vector3.ZERO
 var _wheels: Array = []
@@ -51,6 +54,25 @@ func setup(cfg: Dictionary) -> void:
 	_box(Vector3(1.5, 0.45, 1.7), Vector3(0, 0.55, 0.25), glass)
 	_box(Vector3(1.55, 0.08, 1.5), Vector3(0, 0.8, 0.3), _paint)
 	_box(Vector3(1.7, 0.08, 0.35), Vector3(0, 0.65, 1.85), _paint)
+	_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.5, 0.5)
+	puff.material = _dust_mat
+	_dust.mesh = puff
+	_dust.position = Vector3(0, -0.4, 1.7)
+	_dust.amount = 40
+	_dust.lifetime = 0.9
+	_dust.local_coords = false
+	_dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_dust.emission_box_extents = Vector3(0.9, 0.1, 0.2)
+	_dust.direction = Vector3(0, 1, 1)
+	_dust.initial_velocity_max = 3.0
+	_dust.gravity = Vector3(0, -1, 0)
+	_dust.scale_amount_max = 2.5
+	_dust.emitting = false
+	add_child(_dust)
 	var tyre := CylinderMesh.new()
 	tyre.top_radius = RADIUS
 	tyre.bottom_radius = RADIUS
@@ -108,6 +130,8 @@ func _physics_process(delta: float) -> void:
 	var driven := 4 if drive == "AWD" else 2
 	var space := get_world_3d().direct_space_state
 	var com := global_transform * center_of_mass
+	var side_speed := 0.0
+	var grounded := false
 	for w in _wheels:
 		var origin: Vector3 = global_transform * w.pos
 		var query := PhysicsRayQueryParameters3D.create(origin, origin - b.y * (REST + RADIUS))
@@ -126,6 +150,8 @@ func _physics_process(delta: float) -> void:
 			var f := -b.z.rotated(b.y.normalized(), -_steer if w.front else 0.0)
 			f = f.slide(n).normalized()
 			var side := f.cross(n).normalized()
+			grounded = true
+			side_speed = maxf(side_speed, absf(vel.dot(side)))
 			var mu: float = SURFACES[surface][0]
 			var long := 0.0
 			var is_driven: bool = drive == "AWD" or (drive == "FWD") == w.front
@@ -146,6 +172,9 @@ func _physics_process(delta: float) -> void:
 		w.node.rotation.y = -_steer if w.front else 0.0
 		if not (handbrake and not w.front):
 			w.spin.rotate_x(-fwd_speed / RADIUS * delta)
+	slip = clampf((side_speed - 1.5) / 6.0, 0.0, 1.0)
+	_dust.emitting = grounded and surface != "asfalto" and speed_kmh() > 15.0
+	_dust_mat.albedo_color = Color(Track.COLORS[surface].lightened(0.2), 0.45)
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.45)
 
 func _update_gearbox(fwd_speed: float) -> void:

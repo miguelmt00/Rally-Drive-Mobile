@@ -20,7 +20,10 @@ var time := 0.0
 var countdown := 3.0
 var racing := false
 var auto_gas := false
-var close_cam := false
+var cam_mode := 0
+var stage_seed := 0
+var sound := EngineAudio.new()
+var spoken := -1
 
 func _ready() -> void:
 	records.load(SAVE)
@@ -44,12 +47,23 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
-	track = Track.new()
-	add_child(track)
+	_build_track()
+	add_child(sound)
 	add_child(camera)
 	camera.position = Vector3(0, 5, 10)
 	add_child(ui)
 	_menu()
+
+func _build_track() -> void:
+	if track:
+		remove_child(track)
+		track.queue_free()
+	track = Track.new()
+	track.seed_value = stage_seed
+	add_child(track)
+
+func _key() -> String:
+	return "%d_%d" % [stage_seed, car_index]
 
 func _clear_ui() -> void:
 	for c in ui.get_children():
@@ -58,7 +72,7 @@ func _clear_ui() -> void:
 func _button(box: Control, text: String, action: Callable) -> void:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(520, 80)
+	b.custom_minimum_size = Vector2(520, 66)
 	b.add_theme_font_size_override("font_size", 30)
 	b.pressed.connect(action)
 	box.add_child(b)
@@ -79,17 +93,25 @@ func _panel(title: String) -> VBoxContainer:
 
 func _menu() -> void:
 	racing = false
-	var box := _panel("RALLY — Etapa da Serra")
+	sound.car = null
+	var box := _panel("RALLY — " + ("Etapa da Serra" if stage_seed == 0 else "Semente %d" % stage_seed))
 	for i in CARS.size():
-		var best: float = records.get_value("tempo", str(i), 0.0)
+		var best: float = records.get_value("tempo", "%d_%d" % [stage_seed, i], 0.0)
 		var label: String = CARS[i].name + ("  •  recorde " + _fmt(best) if best > 0 else "")
 		_button(box, label, _start.bind(i))
 	_button(box, "Acelerador automático: " + ("SIM" if auto_gas else "NÃO"),
 		func(): auto_gas = not auto_gas; _menu())
+	_button(box, "Nova etapa aleatória", func(): stage_seed = randi_range(1, 9999); _build_track(); _menu())
+	_button(box, "Etapa da Serra", func(): stage_seed = 0; _build_track(); _menu())
+	_button(box, "Motor: %d%%" % int(sound.engine_vol * 100),
+		func(): sound.engine_vol = fmod(sound.engine_vol + 0.5, 1.5); _menu())
+	_button(box, "Efeitos: %d%%" % int(sound.fx_vol * 100),
+		func(): sound.fx_vol = fmod(sound.fx_vol + 0.5, 1.5); _menu())
 
 func _start(i: int) -> void:
 	car_index = i
 	if car:
+		remove_child(car)
 		car.queue_free()
 	car = RallyCar.new()
 	car.setup(CARS[i])
@@ -99,6 +121,8 @@ func _start(i: int) -> void:
 	time = 0.0
 	countdown = 3.0
 	racing = true
+	spoken = -1
+	sound.car = car
 	_clear_ui()
 	hud = _label(Vector2(24, 16), 32)
 	note = _label(Vector2(360, 110), 46)
@@ -108,7 +132,7 @@ func _start(i: int) -> void:
 	_touch("FREIO", "brake", Vector2(s.x - 360, s.y - 190))
 	_touch("ACEL", "gas", Vector2(s.x - 180, s.y - 190))
 	_touch("MÃO", "hand", Vector2(s.x - 180, s.y - 370))
-	_small("Câmera", Vector2(s.x - 170, 16), func(): close_cam = not close_cam)
+	_small("Câmera", Vector2(s.x - 170, 16), func(): cam_mode = (cam_mode + 1) % 4)
 	_small("Repor +5s", Vector2(s.x - 340, 16), func(): _place(progress); time += 5.0)
 	_small("Menu", Vector2(s.x - 510, 16), _menu)
 
@@ -180,6 +204,9 @@ func _physics_process(delta: float) -> void:
 		var dist: float = (n[0] - progress) * Track.STEP
 		if countdown <= 0 and dist >= 0 and dist < 60:
 			text = "%s  (%d m)" % [n[1], int(dist)]
+			if n[0] != spoken:
+				spoken = n[0]
+				_say(n[1])
 			break
 	note.text = text
 	hud.text = "%s\n%d km/h   %dª marcha   %d rpm\nDano %d%%   Piso: %s" % [
@@ -190,16 +217,22 @@ func _physics_process(delta: float) -> void:
 	if progress >= track.points.size() - 2:
 		_finish()
 
+func _say(text: String) -> void:
+	var voices := DisplayServer.tts_get_voices_for_language("pt")
+	if voices.size() > 0 and sound.fx_vol > 0:
+		DisplayServer.tts_speak(text, voices[0], int(sound.fx_vol * 100), 1.0, 1.25)
+
 func _finish() -> void:
 	racing = false
+	sound.car = null
 	car.throttle = 0.0
 	car.brake_input = 0.0
 	car.handbrake = true
 	Input.action_release("gas")
-	var best: float = records.get_value("tempo", str(car_index), 0.0)
+	var best: float = records.get_value("tempo", _key(), 0.0)
 	var record := best <= 0 or time < best
 	if record:
-		records.set_value("tempo", str(car_index), time)
+		records.set_value("tempo", _key(), time)
 		records.save(SAVE)
 	var box := _panel("Chegada: " + _fmt(time) + ("\nNOVO RECORDE!" if record else "\nRecorde: " + _fmt(best)))
 	_button(box, "Correr de novo", _start.bind(car_index))
@@ -209,10 +242,14 @@ func _process(delta: float) -> void:
 	if not car:
 		return
 	var b := car.global_transform.basis
-	var back := Vector3(b.z.x, 0, b.z.z).normalized()
-	var target := car.global_position + back * (4.5 if close_cam else 7.5) + Vector3(0, 2.0 if close_cam else 3.2, 0)
-	camera.global_position = camera.global_position.lerp(target, minf(delta * 6.0, 1.0))
-	camera.look_at(car.global_position + Vector3(0, 0.8, 0))
+	if cam_mode >= 2: # capô e para-choque
+		var eye := Vector3(0, 1.05, -0.7) if cam_mode == 2 else Vector3(0, 0.3, -2.1)
+		camera.global_transform = Transform3D(b.orthonormalized(), car.global_transform * eye)
+	else:
+		var back := Vector3(b.z.x, 0, b.z.z).normalized()
+		var target := car.global_position + back * (4.5 if cam_mode == 1 else 7.5) + Vector3(0, 2.0 if cam_mode == 1 else 3.2, 0)
+		camera.global_position = camera.global_position.lerp(target, minf(delta * 6.0, 1.0))
+		camera.look_at(car.global_position + Vector3(0, 0.8, 0))
 	camera.fov = 70.0 + minf(car.speed_kmh() * 0.08, 14.0)
 
 func _fmt(t: float) -> String:

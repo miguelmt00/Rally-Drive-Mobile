@@ -20,13 +20,52 @@ const COLORS := {"asfalto": Color(0.17,0.17,0.19), "terra": Color(0.45,0.3,0.17)
 var points: Array[Vector3] = []
 var notes: Array = [] # [índice do ponto, texto]
 var _mats := {}
+var seed_value := 0 # 0 = etapa desenhada à mão
+var ground: Color = COLORS["grama"]
+
+const BIOMES := [
+	[["terra", "lama", "cascalho"], Color(0.2, 0.38, 0.14)], # floresta
+	[["areia", "terra", "asfalto"], Color(0.72, 0.58, 0.34)], # deserto
+	[["neve", "gelo", "cascalho"], Color(0.82, 0.85, 0.9)]] # neve
+
+## Direção limitada a ±80°: a estrada sempre avança e não se cruza.
+func _generate() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var biome: Array = BIOMES[seed_value % BIOMES.size()]
+	ground = biome[1]
+	var out: Array = [[60, 0, 0, biome[0][0], "Reta"]]
+	var heading := 0.0
+	var surf: String = biome[0][0]
+	for i in 20:
+		var prefix := ""
+		if i % 4 == 3:
+			var other: String = biome[0][rng.randi() % 3]
+			if other != surf:
+				surf = other
+				prefix = surf.capitalize() + ", "
+		if rng.randf() < 0.12:
+			out.append([24, 0, 4, surf, prefix + "Subida"])
+			out.append([20, 0, -4, surf, "Salto"])
+		elif i % 2 == 0:
+			out.append([rng.randi_range(30, 90), 0, rng.randi_range(-2, 2), surf, prefix + "Reta"])
+		else:
+			var target := rng.randf_range(-80.0, 80.0)
+			var turn := target - heading
+			heading = target
+			var a := absf(turn)
+			var level := "grampo" if a > 100 else ("2" if a > 70 else ("3" if a > 45 else ("4" if a > 25 else "5")))
+			out.append([maxf(35.0, a * 0.55), turn, 0, surf, prefix + ("Direita " if turn > 0 else "Esquerda ") + level])
+	out.append([80, 0, 0, surf, "Reta final"])
+	return out
 
 func _ready() -> void:
-	seed(7)
+	seed(seed_value + 7)
+	var stage: Array = _generate() if seed_value > 0 else STAGE
 	var pos := Vector3.ZERO
 	var heading := 0.0
 	points.append(pos)
-	for s in STAGE:
+	for s in stage:
 		var n := int(ceil(s[0] / STEP))
 		if s[4] != "":
 			notes.append([points.size() - 1, s[4]])
@@ -70,7 +109,7 @@ func _slab(a: Vector3, b: Vector3, width: float, offset: float, surface: String)
 	shape.size = size
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	mesh.material = _mat(surface, COLORS[surface])
+	mesh.material = _mat(surface, ground if surface == "grama" else COLORS[surface])
 	var t := Transform3D(Basis.looking_at(b - a), (a + b) / 2.0)
 	t.origin += t.basis.y * (offset - 0.25)
 	_body(shape, mesh, t).set_meta("surface", surface)
@@ -86,17 +125,19 @@ func _prop(p: Vector3) -> void:
 	shape.height = 1.2 if rock else 4.0
 	var mesh: PrimitiveMesh
 	if rock:
-		mesh = SphereMesh.new()
-		mesh.radius = 0.9
-		mesh.height = 1.3
-		mesh.radial_segments = 7
-		mesh.rings = 3
-		mesh.material = _mat("pedra", Color(0.4, 0.4, 0.42))
+		var stone := SphereMesh.new()
+		stone.radius = 0.9
+		stone.height = 1.3
+		stone.radial_segments = 7
+		stone.rings = 3
+		stone.material = _mat("pedra", Color(0.4, 0.4, 0.42))
+		mesh = stone
 	else:
-		mesh = CylinderMesh.new()
-		mesh.top_radius = 0.0
-		mesh.bottom_radius = 1.6
-		mesh.height = 5.0
-		mesh.radial_segments = 8
-		mesh.material = _mat("pinheiro", Color(0.08, 0.26, 0.12))
+		var pine := CylinderMesh.new()
+		pine.top_radius = 0.0
+		pine.bottom_radius = 1.6
+		pine.height = 5.0
+		pine.radial_segments = 8
+		pine.material = _mat("pinheiro", Color(0.08, 0.26, 0.12))
+		mesh = pine
 	_body(shape, mesh, Transform3D(Basis(), p + Vector3(0, 0.5 if rock else 2.3, 0)))
