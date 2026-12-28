@@ -23,6 +23,9 @@ var damage := 0.0
 var surface := "terra"
 var frozen_controls := true
 var slip := 0.0
+var _marks := MultiMesh.new()
+var _mark_next := 0
+var _stones := CPUParticles3D.new()
 var _dust := CPUParticles3D.new()
 var _dust_mat := StandardMaterial3D.new()
 var _steer := 0.0
@@ -73,6 +76,34 @@ func setup(cfg: Dictionary) -> void:
 	_dust.scale_amount_max = 2.5
 	_dust.emitting = false
 	add_child(_dust)
+	var black := StandardMaterial3D.new()
+	black.albedo_color = Color(0.03, 0.02, 0.02)
+	var strip := BoxMesh.new()
+	strip.size = Vector3(0.24, 0.01, 0.55)
+	strip.material = black
+	_marks.transform_format = MultiMesh.TRANSFORM_3D
+	_marks.mesh = strip
+	_marks.instance_count = 300
+	for i in 300:
+		_marks.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+	var trail := MultiMeshInstance3D.new()
+	trail.multimesh = _marks
+	trail.top_level = true
+	add_child(trail)
+	var pebble := BoxMesh.new()
+	pebble.size = Vector3(0.09, 0.07, 0.09)
+	pebble.material = black
+	_stones.mesh = pebble
+	_stones.position = Vector3(0, -0.4, 1.6)
+	_stones.amount = 16
+	_stones.lifetime = 0.7
+	_stones.local_coords = false
+	_stones.direction = Vector3(0, 0.7, 1)
+	_stones.spread = 30.0
+	_stones.initial_velocity_min = 3.0
+	_stones.initial_velocity_max = 7.0
+	_stones.emitting = false
+	add_child(_stones)
 	var tyre := CylinderMesh.new()
 	tyre.top_radius = RADIUS
 	tyre.bottom_radius = RADIUS
@@ -92,7 +123,7 @@ func setup(cfg: Dictionary) -> void:
 			spoke.reparent(spin, false)
 			pivot.add_child(spin)
 			add_child(pivot)
-			_wheels.append({"pos": Vector3(x, 0, z), "front": z < 0, "node": pivot, "spin": spin})
+			_wheels.append({"pos": Vector3(x, 0, z), "front": z < 0, "node": pivot, "spin": spin, "comp": 0.0, "last": Vector3.ZERO})
 
 func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -132,7 +163,9 @@ func _physics_process(delta: float) -> void:
 	var com := global_transform * center_of_mass
 	var side_speed := 0.0
 	var grounded := false
-	for w in _wheels:
+	for k in 4:
+		var w: Dictionary = _wheels[k]
+		var comp := 0.0
 		var origin: Vector3 = global_transform * w.pos
 		var query := PhysicsRayQueryParameters3D.create(origin, origin - b.y * (REST + RADIUS))
 		query.exclude = [get_rid()]
@@ -144,7 +177,11 @@ func _physics_process(delta: float) -> void:
 			var point: Vector3 = hit.position
 			var arm := point - global_position
 			var vel := linear_velocity + angular_velocity.cross(point - com)
-			var load := maxf((REST - length) * mass * 18.0 - vel.dot(b.y) * mass * 2.2, 0.0)
+			comp = REST - length
+			var spring := comp * mass * 18.0 - vel.dot(b.y) * mass * 2.2
+			spring += (comp - _wheels[k ^ 1].comp) * mass * 7.0 # barra estabilizadora
+			spring += maxf(0.12 - length, 0.0) * mass * 80.0 # batente nas aterrissagens
+			var load := clampf(spring, 0.0, mass * 30.0)
 			apply_force(b.y * load, origin - global_position)
 			var n: Vector3 = hit.normal
 			var f := -b.z.rotated(b.y.normalized(), -_steer if w.front else 0.0)
@@ -161,13 +198,19 @@ func _physics_process(delta: float) -> void:
 			long -= clampf(v_long, -1.0, 1.0) * load * SURFACES[surface][1]
 			if brake_input > 0.0 and not reverse:
 				long -= clampf(v_long, -1.0, 1.0) * brake_input * mass * (3.5 if w.front else 2.2)
-			var grip := mu * load
+			var grip := mu * load * clampf(1.1 - load / (mass * 40.0), 0.85, 1.05)
 			var lat := -vel.dot(side) * mass * 2.5
 			if handbrake and not w.front:
 				long = -clampf(v_long, -1.0, 1.0) * grip * 0.6
 				grip *= 0.5
 			var total := Vector2(long, lat).limit_length(grip)
 			apply_force(f * total.x + side * total.y, arm)
+			var sliding := absf(vel.dot(side)) > 3.0 or (handbrake or brake_input > 0.8)
+			if not w.front and sliding and vel.length() > 5.0 and point.distance_to(w.last) > 0.45:
+				w.last = point
+				_marks.set_instance_transform(_mark_next, Transform3D(Basis.looking_at(f, n), point + n * 0.02))
+				_mark_next = (_mark_next + 1) % 300
+		w.comp = comp
 		w.node.position = w.pos - Vector3(0, length, 0)
 		w.node.rotation.y = -_steer if w.front else 0.0
 		if not (handbrake and not w.front):
@@ -175,6 +218,7 @@ func _physics_process(delta: float) -> void:
 	slip = clampf((side_speed - 1.5) / 6.0, 0.0, 1.0)
 	_dust.emitting = grounded and surface != "asfalto" and speed_kmh() > 15.0
 	_dust_mat.albedo_color = Color(Track.COLORS[surface].lightened(0.2), 0.45)
+	_stones.emitting = grounded and throttle > 0.6 and speed_kmh() > 10.0 and surface in ["cascalho", "terra"]
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.45)
 
 func _update_gearbox(fwd_speed: float) -> void:

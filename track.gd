@@ -49,7 +49,7 @@ func _generate() -> Array:
 			out.append([24, 0, 4, surf, prefix + "Subida"])
 			out.append([20, 0, -4, surf, "Salto"])
 		elif i % 2 == 0:
-			out.append([rng.randi_range(30, 90), 0, rng.randi_range(-2, 2), surf, prefix + "Reta"])
+			out.append([rng.randi_range(30, 90), 0, rng.randi_range(-4, 4), surf, prefix + "Reta"])
 		else:
 			var target := rng.randf_range(-80.0, 80.0)
 			var turn := target - heading
@@ -58,6 +58,11 @@ func _generate() -> Array:
 			var level := "grampo" if a > 100 else ("2" if a > 70 else ("3" if a > 45 else ("4" if a > 25 else "5")))
 			out.append([maxf(35.0, a * 0.55), turn, 0, surf, prefix + ("Direita " if turn > 0 else "Esquerda ") + level])
 	out.append([80, 0, 0, surf, "Reta final"])
+	for i in range(1, out.size() - 1): # largura variável
+		var width := rng.randf_range(6.5, 11.0)
+		out[i].append(width)
+		if width < 7.5:
+			out[i][4] += ", estreito"
 	return out
 
 func _ready() -> void:
@@ -77,12 +82,25 @@ func _ready() -> void:
 			heading += deg_to_rad(s[1]) / n
 			var next := pos + Vector3(sin(heading), 0, -cos(heading)) * (float(s[0]) / n)
 			next.y += float(s[2]) / n
-			_slab(pos, next, WIDTH, 0.0, s[3])
+			var width: float = float(s[5]) if s.size() > 5 else WIDTH
+			_slab(pos, next, width, 0.0, s[3])
 			_slab(pos, next, 44.0, -0.08, "grama")
 			if points.size() % 2 == 0:
 				var right := Vector3(cos(heading), 0, sin(heading))
 				for side in [-1.0, 1.0]:
 					_prop(next + right * side * randf_range(9.0, 19.0))
+			if points.size() % 25 == 0:
+				var peak := CylinderMesh.new()
+				peak.top_radius = 0.0
+				peak.bottom_radius = 28.0
+				peak.height = randf_range(30.0, 55.0)
+				peak.radial_segments = 7
+				peak.material = _mat("monte", ground.darkened(0.35))
+				var hill := MeshInstance3D.new()
+				hill.mesh = peak
+				hill.position = next + Vector3(cos(heading), 0, sin(heading)) * (75.0 if points.size() % 50 == 0 else -75.0)
+				hill.visibility_range_end = 400.0
+				add_child(hill)
 			pos = next
 			points.append(pos)
 			surfaces.append(s[3])
