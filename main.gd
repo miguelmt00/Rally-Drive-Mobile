@@ -24,6 +24,11 @@ var cam_mode := 0
 var stage_seed := 0
 var sound := EngineAudio.new()
 var spoken := -1
+var bots: Array[RallyBot] = []
+var bot_count := 3
+var difficulty := 1
+const LEVELS := [["Fácil", 0.7], ["Normal", 0.82], ["Difícil", 0.92], ["Profissional", 1.0]]
+const NAMES := ["Bia", "Caio", "Duda", "Enzo", "Lara", "Theo", "Nina"]
 
 func _ready() -> void:
 	records.load(SAVE)
@@ -72,12 +77,12 @@ func _clear_ui() -> void:
 func _button(box: Control, text: String, action: Callable) -> void:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(520, 66)
+	b.custom_minimum_size = Vector2(480, 66)
 	b.add_theme_font_size_override("font_size", 30)
 	b.pressed.connect(action)
 	box.add_child(b)
 
-func _panel(title: String) -> VBoxContainer:
+func _panel(title: String) -> GridContainer:
 	_clear_ui()
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -89,11 +94,15 @@ func _panel(title: String) -> VBoxContainer:
 	l.add_theme_font_size_override("font_size", 44)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(l)
-	return box
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	return grid
 
 func _menu() -> void:
 	racing = false
 	sound.car = null
+	_clear_bots()
 	var box := _panel("RALLY — " + ("Etapa da Serra" if stage_seed == 0 else "Semente %d" % stage_seed))
 	for i in CARS.size():
 		var best: float = records.get_value("tempo", "%d_%d" % [stage_seed, i], 0.0)
@@ -101,6 +110,8 @@ func _menu() -> void:
 		_button(box, label, _start.bind(i))
 	_button(box, "Acelerador automático: " + ("SIM" if auto_gas else "NÃO"),
 		func(): auto_gas = not auto_gas; _menu())
+	_button(box, "Bots: %d" % bot_count, func(): bot_count = (bot_count + 1) % 8; _menu())
+	_button(box, "Dificuldade: " + LEVELS[difficulty][0], func(): difficulty = (difficulty + 1) % 4; _menu())
 	_button(box, "Nova etapa aleatória", func(): stage_seed = randi_range(1, 9999); _build_track(); _menu())
 	_button(box, "Etapa da Serra", func(): stage_seed = 0; _build_track(); _menu())
 	_button(box, "Motor: %d%%" % int(sound.engine_vol * 100),
@@ -118,6 +129,7 @@ func _start(i: int) -> void:
 	add_child(car)
 	_place(0)
 	progress = 0
+	_spawn_bots()
 	time = 0.0
 	countdown = 3.0
 	racing = true
@@ -135,6 +147,38 @@ func _start(i: int) -> void:
 	_small("Câmera", Vector2(s.x - 170, 16), func(): cam_mode = (cam_mode + 1) % 4)
 	_small("Repor +5s", Vector2(s.x - 340, 16), func(): _place(progress); time += 5.0)
 	_small("Menu", Vector2(s.x - 510, 16), _menu)
+
+func _clear_bots() -> void:
+	for b in bots:
+		remove_child(b.car)
+		b.car.queue_free()
+	bots.clear()
+
+func _spawn_bots() -> void:
+	_clear_bots()
+	for i in bot_count:
+		var bot := RallyBot.new()
+		var cfg: Dictionary = CARS[i % CARS.size()].duplicate()
+		cfg.color = Color.from_hsv(i / 7.0, 0.75, 0.8)
+		bot.nick = NAMES[i]
+		bot.style = RallyBot.STYLES.keys()[i % 4]
+		bot.skill = LEVELS[difficulty][1] * randf_range(0.96, 1.03)
+		bot.track = track
+		bot.car = RallyCar.new()
+		bot.car.setup(cfg)
+		add_child(bot.car)
+		var slot := i + 1 # o jogador fica na primeira vaga
+		var back := Vector3(2.2 if slot % 2 else -2.2, 1.0, (slot / 2) * 6.0)
+		bot.car.global_transform = Transform3D(Basis(), back)
+		bots.append(bot)
+	car.global_position += Vector3(-2.2, 0, 0)
+
+func _position() -> int:
+	var pos := 1
+	for b in bots:
+		if b.finish_time > 0.0 or b.progress > progress:
+			pos += 1
+	return pos
 
 func _label(pos: Vector2, size: int) -> Label:
 	var l := Label.new()
@@ -194,7 +238,16 @@ func _physics_process(delta: float) -> void:
 	car.throttle = 0.0 if car.brake_input > 0 else (1.0 if auto_gas else Input.get_action_strength("gas"))
 	car.handbrake = Input.is_action_pressed("hand") or countdown > 0
 	if countdown <= 0:
+		if time == 0.0:
+			_say("Já!")
 		time += delta
+	var cars: Array = [car]
+	for b in bots:
+		cars.append(b.car)
+	for b in bots:
+		b.drive(delta, countdown > 0, cars)
+		if b.finish_time == 0.0 and b.progress >= track.points.size() - 2:
+			b.finish_time = time + b.penalty
 	# avança só perto do ponto atual, para não permitir atalhos
 	for i in range(progress + 1, mini(progress + 6, track.points.size())):
 		if car.global_position.distance_to(track.points[i]) < 10.0:
@@ -211,6 +264,7 @@ func _physics_process(delta: float) -> void:
 	note.text = text
 	hud.text = "%s\n%d km/h   %dª marcha   %d rpm\nDano %d%%   Piso: %s" % [
 		_fmt(time), int(car.speed_kmh()), car.gear, int(car.rpm), int(car.damage * 100), car.surface]
+	hud.text += "\nPosição %d/%d" % [_position(), bots.size() + 1]
 	if car.global_position.y < track.points[progress].y - 6.0:
 		_place(progress)
 		time += 5.0
@@ -235,6 +289,15 @@ func _finish() -> void:
 		records.set_value("tempo", _key(), time)
 		records.save(SAVE)
 	var box := _panel("Chegada: " + _fmt(time) + ("\nNOVO RECORDE!" if record else "\nRecorde: " + _fmt(best)))
+	var rows: Array = [[time, "Você"]]
+	for b in bots:
+		rows.append([b.finish_time if b.finish_time > 0.0 else INF, b.nick + " (" + b.style + ")"])
+	rows.sort_custom(func(x, y): return x[0] < y[0])
+	var table := Label.new()
+	for i in rows.size():
+		table.text += "%dº  %s  %s\n" % [i + 1, rows[i][1], _fmt(rows[i][0]) if rows[i][0] < INF else "em prova"]
+	table.add_theme_font_size_override("font_size", 24)
+	box.add_child(table)
 	_button(box, "Correr de novo", _start.bind(car_index))
 	_button(box, "Menu", _menu)
 

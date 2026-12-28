@@ -18,6 +18,7 @@ const COLORS := {"asfalto": Color(0.17,0.17,0.19), "terra": Color(0.45,0.3,0.17)
 	"gelo": Color(0.6,0.8,0.9), "areia": Color(0.8,0.68,0.42), "grama": Color(0.2,0.38,0.14)}
 
 var points: Array[Vector3] = []
+var surfaces: Array[String] = [] # piso de cada ponto
 var notes: Array = [] # [índice do ponto, texto]
 var _mats := {}
 var seed_value := 0 # 0 = etapa desenhada à mão
@@ -65,6 +66,9 @@ func _ready() -> void:
 	var pos := Vector3.ZERO
 	var heading := 0.0
 	points.append(pos)
+	surfaces.append(stage[0][3])
+	_slab(Vector3(0, 0, 40), pos, WIDTH, 0.0, stage[0][3]) # área do grid
+	_slab(Vector3(0, 0, 40), pos, 44.0, -0.08, "grama")
 	for s in stage:
 		var n := int(ceil(s[0] / STEP))
 		if s[4] != "":
@@ -81,6 +85,7 @@ func _ready() -> void:
 					_prop(next + right * side * randf_range(9.0, 19.0))
 			pos = next
 			points.append(pos)
+			surfaces.append(s[3])
 
 func _mat(key: String, color: Color) -> StandardMaterial3D:
 	if not _mats.has(key):
