@@ -1,0 +1,102 @@
+class_name Track
+extends Node3D
+## Gera a etapa e as notas do copiloto a partir da mesma lista de trechos.
+
+const STEP := 4.0
+const WIDTH := 9.0
+# [comprimento, curva em graus (+ direita), desnível, piso, nota]
+const STAGE := [
+	[80,0,0,"terra","Reta longa"], [50,45,1,"terra","Direita 4"], [40,0,0,"terra",""],
+	[45,-80,2,"cascalho","Cascalho, esquerda 2, reduza"], [70,0,4,"cascalho","Subida"],
+	[20,0,-3,"cascalho","Salto"], [60,30,-1,"cascalho","Direita 5"],
+	[40,-60,0,"lama","Lama, esquerda 3"], [40,60,0,"lama","direita 3"],
+	[90,0,0,"asfalto","Asfalto, pé embaixo"], [35,110,0,"asfalto","Grampo à direita, freie"],
+	[60,0,1,"neve","Neve"], [50,-45,0,"neve","Esquerda 4"], [30,0,0,"gelo","Gelo, cuidado"],
+	[60,-30,-2,"areia","Areia, esquerda 5"], [100,0,-2,"terra","Reta final"]]
+const COLORS := {"asfalto": Color(0.17,0.17,0.19), "terra": Color(0.45,0.3,0.17),
+	"cascalho": Color(0.5,0.47,0.42), "lama": Color(0.23,0.15,0.09), "neve": Color(0.9,0.92,0.96),
+	"gelo": Color(0.6,0.8,0.9), "areia": Color(0.8,0.68,0.42), "grama": Color(0.2,0.38,0.14)}
+
+var points: Array[Vector3] = []
+var notes: Array = [] # [índice do ponto, texto]
+var _mats := {}
+
+func _ready() -> void:
+	seed(7)
+	var pos := Vector3.ZERO
+	var heading := 0.0
+	points.append(pos)
+	for s in STAGE:
+		var n := int(ceil(s[0] / STEP))
+		if s[4] != "":
+			notes.append([points.size() - 1, s[4]])
+		for i in n:
+			heading += deg_to_rad(s[1]) / n
+			var next := pos + Vector3(sin(heading), 0, -cos(heading)) * (float(s[0]) / n)
+			next.y += float(s[2]) / n
+			_slab(pos, next, WIDTH, 0.0, s[3])
+			_slab(pos, next, 44.0, -0.08, "grama")
+			if points.size() % 2 == 0:
+				var right := Vector3(cos(heading), 0, sin(heading))
+				for side in [-1.0, 1.0]:
+					_prop(next + right * side * randf_range(9.0, 19.0))
+			pos = next
+			points.append(pos)
+
+func _mat(key: String, color: Color) -> StandardMaterial3D:
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.15 if key == "gelo" else 0.9
+		_mats[key] = m
+	return _mats[key]
+
+func _body(shape: Shape3D, mesh: Mesh, xform: Transform3D) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var c := CollisionShape3D.new()
+	c.shape = shape
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.visibility_range_end = 250.0
+	body.add_child(c)
+	body.add_child(m)
+	body.transform = xform
+	add_child(body)
+	return body
+
+func _slab(a: Vector3, b: Vector3, width: float, offset: float, surface: String) -> void:
+	var size := Vector3(width, 0.5, a.distance_to(b) + 0.4)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = _mat(surface, COLORS[surface])
+	var t := Transform3D(Basis.looking_at(b - a), (a + b) / 2.0)
+	t.origin += t.basis.y * (offset - 0.25)
+	_body(shape, mesh, t).set_meta("surface", surface)
+
+func _prop(p: Vector3) -> void:
+	# evita obstáculos sobre trechos já construídos
+	for q in points:
+		if p.distance_to(q) < 8.0:
+			return
+	var rock := randf() < 0.2
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.8 if rock else 0.35
+	shape.height = 1.2 if rock else 4.0
+	var mesh: PrimitiveMesh
+	if rock:
+		mesh = SphereMesh.new()
+		mesh.radius = 0.9
+		mesh.height = 1.3
+		mesh.radial_segments = 7
+		mesh.rings = 3
+		mesh.material = _mat("pedra", Color(0.4, 0.4, 0.42))
+	else:
+		mesh = CylinderMesh.new()
+		mesh.top_radius = 0.0
+		mesh.bottom_radius = 1.6
+		mesh.height = 5.0
+		mesh.radial_segments = 8
+		mesh.material = _mat("pinheiro", Color(0.08, 0.26, 0.12))
+	_body(shape, mesh, Transform3D(Basis(), p + Vector3(0, 0.5 if rock else 2.3, 0)))

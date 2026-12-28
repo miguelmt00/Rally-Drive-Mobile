@@ -1,0 +1,157 @@
+class_name RallyCar
+extends RigidBody3D
+## Carro com suspensão por raycast e modelo de pneu com círculo de atrito.
+
+const SURFACES := { # [aderência, resistência ao rolamento]
+	"asfalto": [1.25, 0.015], "terra": [0.9, 0.03], "cascalho": [0.8, 0.04],
+	"lama": [0.55, 0.09], "neve": [0.4, 0.06], "gelo": [0.18, 0.01],
+	"areia": [0.65, 0.12], "grama": [0.55, 0.07]}
+const GEARS := [3.2, 2.1, 1.55, 1.18, 0.95]
+const FINAL := 4.1
+const RADIUS := 0.34
+const REST := 0.55
+
+var drive := "AWD"
+var torque := 300.0
+var throttle := 0.0
+var brake_input := 0.0
+var steer_input := 0.0
+var handbrake := false
+var gear := 1
+var rpm := 1000.0
+var damage := 0.0
+var surface := "terra"
+var frozen_controls := true
+var _steer := 0.0
+var _last_vel := Vector3.ZERO
+var _wheels: Array = []
+var _paint := StandardMaterial3D.new()
+var _color := Color.RED
+
+func setup(cfg: Dictionary) -> void:
+	drive = cfg.drive
+	torque = cfg.torque
+	mass = cfg.mass
+	_color = cfg.color
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, -0.25, 0)
+	_paint.albedo_color = _color
+	_paint.metallic = 0.5
+	_paint.roughness = 0.3
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.7, 0.6, 3.8)
+	shape.shape = box
+	shape.position.y = 0.15
+	add_child(shape)
+	_box(Vector3(1.75, 0.5, 3.9), Vector3(0, 0.1, 0), _paint)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.08, 0.1, 0.14)
+	glass.metallic = 0.8
+	_box(Vector3(1.5, 0.45, 1.7), Vector3(0, 0.55, 0.25), glass)
+	_box(Vector3(1.55, 0.08, 1.5), Vector3(0, 0.8, 0.3), _paint)
+	_box(Vector3(1.7, 0.08, 0.35), Vector3(0, 0.65, 1.85), _paint)
+	var tyre := CylinderMesh.new()
+	tyre.top_radius = RADIUS
+	tyre.bottom_radius = RADIUS
+	tyre.height = 0.28
+	var rubber := StandardMaterial3D.new()
+	rubber.albedo_color = Color(0.05, 0.05, 0.05)
+	tyre.material = rubber
+	for z in [-1.3, 1.3]:
+		for x in [-0.85, 0.85]:
+			var pivot := Node3D.new()
+			var mesh := MeshInstance3D.new()
+			mesh.mesh = tyre
+			mesh.rotation.z = PI / 2
+			var spin := Node3D.new()
+			spin.add_child(mesh)
+			var spoke := _box(Vector3(0.3, 0.45, 0.07), Vector3.ZERO, glass)
+			spoke.reparent(spin, false)
+			pivot.add_child(spin)
+			add_child(pivot)
+			_wheels.append({"pos": Vector3(x, 0, z), "front": z < 0, "node": pivot, "spin": spin})
+
+func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	b.material = mat
+	m.mesh = b
+	m.position = pos
+	add_child(m)
+	return m
+
+func speed_kmh() -> float:
+	return linear_velocity.length() * 3.6
+
+func _physics_process(delta: float) -> void:
+	var dv := (linear_velocity - _last_vel).length()
+	_last_vel = linear_velocity
+	if dv > 4.0:
+		damage = minf(damage + (dv - 4.0) * 0.04, 1.0)
+		_paint.albedo_color = _color.darkened(damage * 0.7)
+	var b := global_transform.basis
+	var fwd_speed := linear_velocity.dot(-b.z)
+	var limit := lerpf(0.55, 0.18, clampf(absf(fwd_speed) / 40.0, 0.0, 1.0))
+	_steer = move_toward(_steer, steer_input * limit, delta * 2.0)
+	var reverse := brake_input > 0.0 and fwd_speed < 1.0
+	_update_gearbox(fwd_speed)
+	var drive_force := 0.0
+	if not frozen_controls:
+		var curve := clampf(1.0 - pow((rpm - 4500.0) / 5000.0, 2), 0.3, 1.0)
+		if reverse:
+			drive_force = -torque * brake_input * GEARS[0] * FINAL / RADIUS * 0.5
+		elif rpm < 7400.0:
+			drive_force = torque * curve * throttle * GEARS[gear - 1] * FINAL / RADIUS
+		drive_force *= 1.0 - damage * 0.5
+	var driven := 4 if drive == "AWD" else 2
+	var space := get_world_3d().direct_space_state
+	var com := global_transform * center_of_mass
+	for w in _wheels:
+		var origin: Vector3 = global_transform * w.pos
+		var query := PhysicsRayQueryParameters3D.create(origin, origin - b.y * (REST + RADIUS))
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		var length := REST
+		if hit:
+			length = maxf(origin.distance_to(hit.position) - RADIUS, 0.0)
+			surface = hit.collider.get_meta("surface", "grama")
+			var point: Vector3 = hit.position
+			var arm := point - global_position
+			var vel := linear_velocity + angular_velocity.cross(point - com)
+			var load := maxf((REST - length) * mass * 18.0 - vel.dot(b.y) * mass * 2.2, 0.0)
+			apply_force(b.y * load, origin - global_position)
+			var n: Vector3 = hit.normal
+			var f := -b.z.rotated(b.y.normalized(), -_steer if w.front else 0.0)
+			f = f.slide(n).normalized()
+			var side := f.cross(n).normalized()
+			var mu: float = SURFACES[surface][0]
+			var long := 0.0
+			var is_driven: bool = drive == "AWD" or (drive == "FWD") == w.front
+			if is_driven:
+				long = drive_force / driven
+			var v_long := vel.dot(f)
+			long -= clampf(v_long, -1.0, 1.0) * load * SURFACES[surface][1]
+			if brake_input > 0.0 and not reverse:
+				long -= clampf(v_long, -1.0, 1.0) * brake_input * mass * (3.5 if w.front else 2.2)
+			var grip := mu * load
+			var lat := -vel.dot(side) * mass * 2.5
+			if handbrake and not w.front:
+				long = -clampf(v_long, -1.0, 1.0) * grip * 0.6
+				grip *= 0.5
+			var total := Vector2(long, lat).limit_length(grip)
+			apply_force(f * total.x + side * total.y, arm)
+		w.node.position = w.pos - Vector3(0, length, 0)
+		w.node.rotation.y = -_steer if w.front else 0.0
+		if not (handbrake and not w.front):
+			w.spin.rotate_x(-fwd_speed / RADIUS * delta)
+	apply_central_force(-linear_velocity * linear_velocity.length() * 0.45)
+
+func _update_gearbox(fwd_speed: float) -> void:
+	var wheel_rpm := absf(fwd_speed) / (TAU * RADIUS) * 60.0 * FINAL
+	rpm = maxf(wheel_rpm * GEARS[gear - 1], 1000.0 + throttle * 2000.0)
+	if rpm > 6800.0 and gear < GEARS.size():
+		gear += 1
+	elif gear > 1 and wheel_rpm * GEARS[gear - 2] < 5200.0:
+		gear -= 1

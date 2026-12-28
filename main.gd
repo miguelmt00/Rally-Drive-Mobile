@@ -1,0 +1,219 @@
+extends Node3D
+## Menu, corrida, câmera, HUD, toque e recordes.
+
+const CARS := [
+	{"name": "Falcão AWD", "drive": "AWD", "torque": 280.0, "mass": 1250.0, "color": Color(0.05,0.3,0.85)},
+	{"name": "Lince FWD", "drive": "FWD", "torque": 230.0, "mass": 1050.0, "color": Color(0.9,0.75,0.05)},
+	{"name": "Touro RWD", "drive": "RWD", "torque": 320.0, "mass": 1180.0, "color": Color(0.8,0.08,0.05)}]
+const SAVE := "user://recordes.cfg"
+
+var track: Track
+var car: RallyCar
+var camera := Camera3D.new()
+var ui := CanvasLayer.new()
+var hud: Label
+var note: Label
+var records := ConfigFile.new()
+var car_index := 0
+var progress := 0
+var time := 0.0
+var countdown := 3.0
+var racing := false
+var auto_gas := false
+var close_cam := false
+
+func _ready() -> void:
+	records.load(SAVE)
+	for a in [["gas", KEY_UP], ["brake", KEY_DOWN], ["left", KEY_LEFT], ["right", KEY_RIGHT], ["hand", KEY_SPACE]]:
+		InputMap.add_action(a[0])
+		var e := InputEventKey.new()
+		e.keycode = a[1]
+		InputMap.action_add_event(a[0], e)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.55, 0.72, 0.9)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.5, 0.55, 0.65)
+	env.environment.fog_enabled = true
+	env.environment.fog_light_color = Color(0.55, 0.72, 0.9)
+	env.environment.fog_density = 0.004
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-45, 35, 0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 60.0
+	add_child(sun)
+	track = Track.new()
+	add_child(track)
+	add_child(camera)
+	camera.position = Vector3(0, 5, 10)
+	add_child(ui)
+	_menu()
+
+func _clear_ui() -> void:
+	for c in ui.get_children():
+		c.queue_free()
+
+func _button(box: Control, text: String, action: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(520, 80)
+	b.add_theme_font_size_override("font_size", 30)
+	b.pressed.connect(action)
+	box.add_child(b)
+
+func _panel(title: String) -> VBoxContainer:
+	_clear_ui()
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(center)
+	var box := VBoxContainer.new()
+	center.add_child(box)
+	var l := Label.new()
+	l.text = title
+	l.add_theme_font_size_override("font_size", 44)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(l)
+	return box
+
+func _menu() -> void:
+	racing = false
+	var box := _panel("RALLY — Etapa da Serra")
+	for i in CARS.size():
+		var best: float = records.get_value("tempo", str(i), 0.0)
+		var label: String = CARS[i].name + ("  •  recorde " + _fmt(best) if best > 0 else "")
+		_button(box, label, _start.bind(i))
+	_button(box, "Acelerador automático: " + ("SIM" if auto_gas else "NÃO"),
+		func(): auto_gas = not auto_gas; _menu())
+
+func _start(i: int) -> void:
+	car_index = i
+	if car:
+		car.queue_free()
+	car = RallyCar.new()
+	car.setup(CARS[i])
+	add_child(car)
+	_place(0)
+	progress = 0
+	time = 0.0
+	countdown = 3.0
+	racing = true
+	_clear_ui()
+	hud = _label(Vector2(24, 16), 32)
+	note = _label(Vector2(360, 110), 46)
+	var s := get_viewport().get_visible_rect().size
+	_touch("◀", "left", Vector2(30, s.y - 190))
+	_touch("▶", "right", Vector2(210, s.y - 190))
+	_touch("FREIO", "brake", Vector2(s.x - 360, s.y - 190))
+	_touch("ACEL", "gas", Vector2(s.x - 180, s.y - 190))
+	_touch("MÃO", "hand", Vector2(s.x - 180, s.y - 370))
+	_small("Câmera", Vector2(s.x - 170, 16), func(): close_cam = not close_cam)
+	_small("Repor +5s", Vector2(s.x - 340, 16), func(): _place(progress); time += 5.0)
+	_small("Menu", Vector2(s.x - 510, 16), _menu)
+
+func _label(pos: Vector2, size: int) -> Label:
+	var l := Label.new()
+	l.position = pos
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	ui.add_child(l)
+	return l
+
+func _small(text: String, pos: Vector2, action: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.position = pos
+	b.size = Vector2(150, 64)
+	b.pressed.connect(action)
+	ui.add_child(b)
+
+func _touch(text: String, action: String, pos: Vector2) -> void:
+	var t := TouchScreenButton.new() # suporta vários dedos
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(160, 160)
+	t.shape = shape
+	t.action = action
+	t.position = pos
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.4)
+	bg.size = shape.size
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = text
+	l.size = shape.size
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 36)
+	bg.add_child(l)
+	t.add_child(bg)
+	bg.position = -shape.size / 2
+	t.position = pos + shape.size / 2
+	ui.add_child(t)
+
+func _place(i: int) -> void:
+	var p := track.points[i]
+	var dir := track.points[mini(i + 1, track.points.size() - 1)] - p
+	car.global_transform = Transform3D(Basis.looking_at(dir), p + Vector3(0, 1.0, 0))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car._last_vel = Vector3.ZERO
+
+func _physics_process(delta: float) -> void:
+	if not racing:
+		return
+	countdown -= delta
+	car.frozen_controls = countdown > 0
+	car.steer_input = Input.get_axis("left", "right")
+	car.brake_input = Input.get_action_strength("brake")
+	car.throttle = 0.0 if car.brake_input > 0 else (1.0 if auto_gas else Input.get_action_strength("gas"))
+	car.handbrake = Input.is_action_pressed("hand") or countdown > 0
+	if countdown <= 0:
+		time += delta
+	# avança só perto do ponto atual, para não permitir atalhos
+	for i in range(progress + 1, mini(progress + 6, track.points.size())):
+		if car.global_position.distance_to(track.points[i]) < 10.0:
+			progress = i
+	var text := str(ceili(countdown)) if countdown > 0 else ""
+	for n in track.notes:
+		var dist: float = (n[0] - progress) * Track.STEP
+		if countdown <= 0 and dist >= 0 and dist < 60:
+			text = "%s  (%d m)" % [n[1], int(dist)]
+			break
+	note.text = text
+	hud.text = "%s\n%d km/h   %dª marcha   %d rpm\nDano %d%%   Piso: %s" % [
+		_fmt(time), int(car.speed_kmh()), car.gear, int(car.rpm), int(car.damage * 100), car.surface]
+	if car.global_position.y < track.points[progress].y - 6.0:
+		_place(progress)
+		time += 5.0
+	if progress >= track.points.size() - 2:
+		_finish()
+
+func _finish() -> void:
+	racing = false
+	car.throttle = 0.0
+	car.brake_input = 0.0
+	car.handbrake = true
+	Input.action_release("gas")
+	var best: float = records.get_value("tempo", str(car_index), 0.0)
+	var record := best <= 0 or time < best
+	if record:
+		records.set_value("tempo", str(car_index), time)
+		records.save(SAVE)
+	var box := _panel("Chegada: " + _fmt(time) + ("\nNOVO RECORDE!" if record else "\nRecorde: " + _fmt(best)))
+	_button(box, "Correr de novo", _start.bind(car_index))
+	_button(box, "Menu", _menu)
+
+func _process(delta: float) -> void:
+	if not car:
+		return
+	var b := car.global_transform.basis
+	var back := Vector3(b.z.x, 0, b.z.z).normalized()
+	var target := car.global_position + back * (4.5 if close_cam else 7.5) + Vector3(0, 2.0 if close_cam else 3.2, 0)
+	camera.global_position = camera.global_position.lerp(target, minf(delta * 6.0, 1.0))
+	camera.look_at(car.global_position + Vector3(0, 0.8, 0))
+	camera.fov = 70.0 + minf(car.speed_kmh() * 0.08, 14.0)
+
+func _fmt(t: float) -> String:
+	return "%d:%05.2f" % [int(t / 60), fmod(t, 60.0)]
