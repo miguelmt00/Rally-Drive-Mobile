@@ -379,8 +379,8 @@ func _build_terrain() -> void:
 	max_x += margin
 	min_z -= margin
 	max_z += margin
-	var columns := 76
-	var rows := 76
+	var columns := 42
+	var rows := 42
 	var noise := FastNoiseLite.new()
 	noise.seed = int(seed_value) if seed_value > 0 else 193
 	noise.frequency = 0.009
@@ -393,7 +393,7 @@ func _build_terrain() -> void:
 			var z := lerpf(min_z, max_z, float(z_index) / float(rows))
 			var nearest := 0
 			var nearest_distance := INF
-			for p_index in range(0, points.size(), 2):
+			for p_index in range(0, points.size(), 4):
 				var dx := points[p_index].x - x
 				var dz := points[p_index].z - z
 				var distance_sq := dx * dx + dz * dz
@@ -474,9 +474,10 @@ func _build_vegetation() -> void:
 	var rocks: Array[Transform3D] = []
 	for i in range(3, points.size() - 3, 4):
 		var right := _right_at(i, points)
-		for side in [-1.0, 1.0]:
-			var offset := widths[i] * 0.5 + _rng.randf_range(7.0, 20.0)
-			var position := points[i] + right * side * offset
+		for side_value in [-1.0, 1.0]:
+			var side: float = float(side_value)
+			var offset: float = widths[i] * 0.5 + _rng.randf_range(7.0, 20.0)
+			var position: Vector3 = points[i] + right * side * offset
 			position.y -= minf(maxf(offset - widths[i] * 0.5 - 2.0, 0.0) * 0.13, 10.0)
 			var yaw := _rng.randf_range(0.0, TAU)
 			if style == "desert":
@@ -506,17 +507,17 @@ func _build_vegetation() -> void:
 	trunk_mesh.height = 2.7
 	trunk_mesh.radial_segments = 7
 	_append_multimesh(trunk_mesh, _material("tree_trunk", Color(0.22, 0.13, 0.075)), trunks, "TreeTrunks")
-	var lower_mesh := ConeMesh.new()
+	var lower_mesh := CylinderMesh.new()
 	lower_mesh.bottom_radius = 1.55
 	lower_mesh.top_radius = 0.06
 	lower_mesh.height = 2.8
 	lower_mesh.radial_segments = 8
-	var middle_mesh := ConeMesh.new()
+	var middle_mesh := CylinderMesh.new()
 	middle_mesh.bottom_radius = 1.25
 	middle_mesh.top_radius = 0.04
 	middle_mesh.height = 2.5
 	middle_mesh.radial_segments = 8
-	var upper_mesh := ConeMesh.new()
+	var upper_mesh := CylinderMesh.new()
 	upper_mesh.bottom_radius = 0.92
 	upper_mesh.top_radius = 0.02
 	upper_mesh.height = 2.2
@@ -552,10 +553,11 @@ func _build_barriers() -> void:
 		var direction := (points[i + 5] - points[i]).normalized()
 		var basis := Basis.looking_at(direction, Vector3.UP)
 		var right := _right_at(i, points)
-		for side in [-1.0, 1.0]:
-			var offset := widths[i] * 0.5 + 1.15
-			var p0 := points[i] + right * side * offset
-			var p1 := points[i + 5] + _right_at(i + 5, points) * side * offset
+		for side_value in [-1.0, 1.0]:
+			var side: float = float(side_value)
+			var offset: float = widths[i] * 0.5 + 1.15
+			var p0: Vector3 = points[i] + right * side * offset
+			var p1: Vector3 = points[i + 5] + _right_at(i + 5, points) * side * offset
 			var post_basis := Basis.IDENTITY
 			posts.append(Transform3D(post_basis, p0 + Vector3.UP * 0.65))
 			rails.append(Transform3D(basis, (p0 + p1) * 0.5 + Vector3.UP * 1.0))
@@ -574,19 +576,19 @@ func _mountain_mesh(radius: float, height: float, seed_value_local: int) -> Arra
 	var rings: Array = []
 	for ring_index in range(3):
 		var ring: Array[Vector3] = []
-		var radius_factor := [1.0, 0.72, 0.34][ring_index]
-		var height_factor := [0.0, 0.44, 0.82][ring_index]
+		var radius_factor: float = [1.0, 0.72, 0.34][ring_index]
+		var height_factor: float = [0.0, 0.44, 0.82][ring_index]
 		for j in range(12):
 			var angle := TAU * float(j) / 12.0
 			var variation := rng.randf_range(0.84, 1.16)
-			var r := radius * radius_factor * variation
-			var y := height * height_factor + (rng.randf_range(-0.04, 0.06) * height if ring_index > 0 else 0.0)
+			var r: float = radius * radius_factor * variation
+			var y: float = height * height_factor + (rng.randf_range(-0.04, 0.06) * height if ring_index > 0 else 0.0)
 			ring.append(Vector3(cos(angle) * r, y, sin(angle) * r))
 		rings.append(ring)
 	var top: Array[Vector3] = []
 	for j in range(12):
 		var angle := TAU * float(j) / 12.0
-		var r := radius * rng.randf_range(0.04, 0.12)
+		var r: float = radius * rng.randf_range(0.04, 0.12)
 		top.append(Vector3(cos(angle) * r, height * rng.randf_range(0.9, 1.08), sin(angle) * r))
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
