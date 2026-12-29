@@ -265,7 +265,7 @@ function updatePhysics(dt){
  $("meta").textContent="Piso: "+(onRoad?map.surface:"fora da pista")+" • "+(Math.round((1-ratio)*4+1))+"ª marcha";
  $("position").textContent="Posição "+(1+state.botGroups.filter(b=>b.t>bestT).length)+"/"+(state.bots+1);
  $("stageName").textContent=map.name+" • "+Math.round(bestT*100)+"%";
- $("toast").textContent=state.hand?"FREIO DE MÃO":(!onRoad?"FORA DA PISTA":(state.time<3?"Prepare-se...":"Copiloto: mantenha o ritmo")));
+ $("toast").textContent=state.hand?"FREIO DE MÃO":(!onRoad?"FORA DA PISTA":(state.time<3?"Prepare-se...":"Copiloto: mantenha o ritmo"));
  state.time+=dt;
  for(const bot of state.botGroups){bot.t=Math.min(.995,bot.t+bot.speed*dt*60);const bp=state.trackCurve.getPointAt(bot.t),bt=state.trackCurve.getTangentAt(bot.t),br=new THREE.Vector3().crossVectors(bt,new THREE.Vector3(0,1,0)).normalize();bot.group.position.copy(bp).addScaledVector(br,bot.lane);bot.group.position.y+=.08;bot.group.rotation.y=Math.atan2(-bt.x,-bt.z)}
  if(bestT>.993){state.playing=false;$("toast").textContent="ETAPA CONCLUÍDA • "+state.time.toFixed(2)+" s";setTimeout(showMenu,1700)}
