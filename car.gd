@@ -64,7 +64,6 @@ func setup(cfg: Dictionary) -> void:
 	for x in [-0.5, 0.5]:
 		var beam := SpotLight3D.new()
 		beam.position = Vector3(x, 0.27, -1.78)
-		beam.target_position = Vector3(-x * 0.15, -0.12, -38.0)
 		beam.spot_range = 58.0
 		beam.spot_angle = 38.0
 		beam.spot_angle_attenuation = 0.9
