@@ -120,7 +120,7 @@ func interior(dash_z: float) -> void:
 		disc(0.022, 0.8, Vector3(x * 0.98, 0.72, 0.32), steel, Vector3(PI / 2, 0, 0))
 	disc(0.022, 1.04, Vector3(0, 0.72, 0.72), steel, Vector3(0, 0, PI / 2))
 
-## Carroceria do hatch vem de models/hatch.glb (gerado por tools/hatch.py).
+## Carroceria do hatch vem de hatch.glb (gerado por tools/hatch.py).
 func _hatch(paint: StandardMaterial3D) -> void:
 	# hatch.glb está na raiz do projeto. A referência antiga para models/hatch.glb
 	# fazia o carro moderno carregar apenas as rodas e os componentes criados por script.
