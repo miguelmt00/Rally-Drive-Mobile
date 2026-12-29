@@ -122,25 +122,37 @@ func interior(dash_z: float) -> void:
 
 ## Carroceria do hatch vem de models/hatch.glb (gerado por tools/hatch.py).
 func _hatch(paint: StandardMaterial3D) -> void:
-	var scene: Node3D = load("res://models/hatch.glb").instantiate()
+	# hatch.glb está na raiz do projeto. A referência antiga para models/hatch.glb
+	# fazia o carro moderno carregar apenas as rodas e os componentes criados por script.
+	var packed := load("res://hatch.glb") as PackedScene
+	if packed == null:
+		push_error("Não foi possível carregar res://hatch.glb. Verifique a importação do modelo.")
+		return
+	var scene := packed.instantiate() as Node3D
+	if scene == null:
+		push_error("O arquivo hatch.glb não possui uma raiz Node3D válida.")
+		return
 	add_child(scene)
 	paint.vertex_color_use_as_albedo = true
 	paint.vertex_color_is_srgb = true
 	for node in scene.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = node.mesh
-		for i in mesh.get_surface_count():
-			if mesh.surface_get_material(i).resource_name == "paint":
-				node.set_surface_override_material(i, paint)
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		for surface_index in range(mesh_instance.mesh.get_surface_count()):
+			var source_material := mesh_instance.mesh.surface_get_material(surface_index)
+			if source_material != null and source_material.resource_name.to_lower() == "paint":
+				mesh_instance.set_surface_override_material(surface_index, paint)
 	interior(-0.62)
-	for s in [-1.0, 1.0]:
+	for side in [-1.0, 1.0]:
 		var number := Label3D.new()
 		number.text = "23"
 		number.font_size = 96
 		number.pixel_size = 0.0033
 		number.modulate = Color(0.03, 0.03, 0.05)
 		number.outline_size = 0
-		number.position = Vector3(s * 0.815, 0.01, -0.16)
-		number.rotation.y = s * PI / 2
+		number.position = Vector3(side * 0.815, 0.01, -0.16)
+		number.rotation.y = side * PI / 2
 		add_child(number)
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
