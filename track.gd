@@ -270,6 +270,28 @@ func _material(key: String, color: Color, roughness := 0.9, metallic := 0.0) -> 
 		_materials[key] = material
 	return _materials[key]
 
+func _surface_texture(base: Color, seed: int) -> Texture2D:
+	var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 0.055
+	noise.fractal_octaves = 3
+	for y in range(128):
+		for x in range(128):
+			var coarse := noise.get_noise_2d(float(x), float(y)) * 0.16
+			var grain := _rng.randf_range(-0.055, 0.055)
+			var value := clampf(1.0 + coarse + grain, 0.72, 1.24)
+			var pixel := Color(
+				clampf(base.r * value, 0.0, 1.0),
+				clampf(base.g * value, 0.0, 1.0),
+				clampf(base.b * value, 0.0, 1.0),
+				1.0
+			)
+			if x >= 27 and x <= 31 or x >= 96 and x <= 100:
+				pixel = pixel.darkened(0.08)
+			image.set_pixel(x, y, pixel)
+	return ImageTexture.create_from_image(image)
+
 func _add_quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, distance_along: float, repeat := 6.0) -> void:
 	tool.set_uv(Vector2(0.0, distance_along / repeat))
 	tool.add_vertex(a)
@@ -341,9 +363,14 @@ func _build_road() -> void:
 		_add_road_collision(a, b, road_width, surface)
 		distance_along += a.distance_to(b)
 	for surface in road_tools:
-		var material := _material("road_" + str(surface), SURFACE_COLORS[surface], 0.95)
+		var material := _material("road_" + str(surface), SURFACE_COLORS[surface], 0.98)
+		material.albedo_texture = _surface_texture(SURFACE_COLORS[surface], int(str(surface).hash()))
+		material.uv1_scale = Vector3(1.0, 1.0, 1.0)
 		_add_mesh(road_tools[surface], material, "Road_" + str(surface))
-	_add_mesh(shoulder_tool, _material("shoulder_" + map_id, get_map_info()["ground"], 1.0), "RoadShoulders")
+	var shoulder_color: Color = get_map_info()["ground"]
+	var shoulder_material := _material("shoulder_" + map_id, shoulder_color, 1.0)
+	shoulder_material.albedo_texture = _surface_texture(shoulder_color, int(map_id.hash()))
+	_add_mesh(shoulder_tool, shoulder_material, "RoadShoulders")
 
 func _add_road_collision(a: Vector3, b: Vector3, road_width: float, surface: String) -> void:
 	var length := a.distance_to(b)
@@ -437,7 +464,9 @@ func _build_terrain() -> void:
 	var terrain_instance := MeshInstance3D.new()
 	terrain_instance.name = "ProceduralTerrain"
 	terrain_instance.mesh = terrain_mesh
-	terrain_instance.material_override = _material("terrain_" + map_id, get_map_info()["ground"], 1.0)
+	var terrain_material := _material("terrain_" + map_id, get_map_info()["ground"], 1.0)
+	terrain_material.albedo_texture = _surface_texture(get_map_info()["ground"], int((map_id + "_terrain").hash()))
+	terrain_instance.material_override = terrain_material
 	add_child(terrain_instance)
 	var terrain_body := StaticBody3D.new()
 	terrain_body.name = "TerrainCollision"
