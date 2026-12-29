@@ -61,7 +61,7 @@ button:active,.selected{border-color:#75b1ff!important;background:rgba(37,92,160
  <div id="toast">3 • 2 • 1 • VAI!</div>
  <div id="controls">
   <div class="cluster"><button class="pad" data-control="left">◀</button><button class="pad" data-control="right">▶</button></div>
-  <div class="cluster"><button class="pad pedal brake" data-control="brake">FREIO</button><button class="pad pedal gas" data-control="gas">ACEL</button></div>
+  <div class="cluster"><button class="pad pedal" data-control="hand">MÃO</button><button class="pad pedal brake" data-control="brake">FREIO</button><button class="pad pedal gas" data-control="gas">ACEL</button></div>
  </div>
  <div id="miniHint">Teclado: WASD ou setas • Espaço: freio de mão • C: câmera</div>
 </div>
@@ -89,7 +89,7 @@ const CARS=[
 ];
 const state={map:0,car:0,bots:3,difficulty:1,transmission:0,playing:false,speed:0,steer:0,yaw:0,position:0,distance:0,time:0,gear:1,rpm:1100,camera:0,gas:false,brake:false,left:false,right:false,hand:false,carGroup:null,botGroups:[],trackCurve:null,trackLength:0,routePoints:[],lastTime:0};
 const $=id=>document.getElementById(id);
-let scene,renderer,camera,clock,player,worldGroup,roadGroup,sceneryGroup,botRoot;
+let scene,renderer,camera,clock,player,worldGroup,roadGroup,sceneryGroup,botRoot,hemiLight,sunLight;
 let wheelMeshes=[];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function buildRenderer(){
@@ -100,14 +100,14 @@ function buildRenderer(){
  $("stage").appendChild(renderer.domElement);
  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,1200);
  clock=new THREE.Clock();worldGroup=new THREE.Group();scene.add(worldGroup);
- const hemi=new THREE.HemisphereLight(0xd7eaff,0x423c31,2.1);scene.add(hemi);
- const sun=new THREE.DirectionalLight(0xffe7c4,2.4);sun.position.set(-55,90,30);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-100;sun.shadow.camera.right=100;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-100;scene.add(sun);
+ hemiLight=new THREE.HemisphereLight(0xd7eaff,0x423c31,2.1);scene.add(hemiLight);
+ sunLight=new THREE.DirectionalLight(0xffe7c4,2.4);sunLight.position.set(-55,90,30);sunLight.castShadow=true;sunLight.shadow.mapSize.set(1024,1024);sunLight.shadow.camera.left=-100;sunLight.shadow.camera.right=100;sunLight.shadow.camera.top=100;sunLight.shadow.camera.bottom=-100;scene.add(sunLight);
  window.addEventListener("resize",resize);
  animate();
 }
 function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
 function material(color,rough=.85,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal})}
-function clearWorld(){while(worldGroup.children.length){const c=worldGroup.children.pop();c.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}wheelMeshes=[];botRoot=null;player=null}
+function clearWorld(){while(worldGroup.children.length){const c=worldGroup.children[0];worldGroup.remove(c);c.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}wheelMeshes=[];botRoot=null;player=null}
 function createRoute(map){
  const pts=map.route.map(p=>new THREE.Vector3(p[0],p[1],p[2]));
  return new THREE.CatmullRomCurve3(pts,false,"centripetal",.35);
@@ -181,7 +181,14 @@ function addScenery(map,curve){
  }
  for(const inst of [trunkMesh,f1,f2,f3]){inst.count=count;inst.castShadow=true;inst.receiveShadow=true;worldGroup.add(inst)}
  // Rochas naturais distribuídas ao longo do percurso
- if(map.id!=="deserto"){for(let i=0;i<44;i++){const p=curve.getPointAt(rng(.02,.98)),tan=curve.getTangentAt(.5),right=new THREE.Vector3().crossVectors(tan,new THREE.Vector3(0,1,0)).normalize();const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(rng(.35,1.5),0),material(map.id==="alpes"?0x8e9ca3:0x65645c));rock.position.copy(p).addScaledVector(right,(Math.random()<.5?-1:1)*rng(map.width*.5+3,map.width*.5+13));rock.position.y+=.1;rock.scale.y=.65;rock.rotation.set(rng(0,1),rng(0,6),rng(0,1));rock.castShadow=true;worldGroup.add(rock)}}
+ if(map.id!=="deserto"){for(let i=0;i<44;i++){const t=rng(.02,.98),p=curve.getPointAt(t),tan=curve.getTangentAt(t),right=new THREE.Vector3().crossVectors(tan,new THREE.Vector3(0,1,0)).normalize();const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(rng(.35,1.5),0),material(map.id==="alpes"?0x8e9ca3:0x65645c));rock.position.copy(p).addScaledVector(right,(Math.random()<.5?-1:1)*rng(map.width*.5+3,map.width*.5+13));rock.position.y+=.1;rock.scale.y=.65;rock.rotation.set(rng(0,1),rng(0,6),rng(0,1));rock.castShadow=true;worldGroup.add(rock)}}
+}
+function addDistantLandscape(map,curve){
+ const center=curve.getPointAt(.5),ridgeColor=map.id==="deserto"?0x906846:map.id==="alpes"?0x748a9a:map.id==="noite"?0x101b23:0x3c5049;
+ const ridgeGeo=new THREE.DodecahedronGeometry(1,1),ridgeMat=material(ridgeColor,1);
+ for(let i=0;i<22;i++){const a=i/22*Math.PI*2,dist=165+Math.random()*105;const ridge=new THREE.Mesh(ridgeGeo,ridgeMat);ridge.position.set(center.x+Math.cos(a)*dist,-4,center.z+Math.sin(a)*dist);ridge.scale.set(28+Math.random()*38,24+Math.random()*68,22+Math.random()*36);ridge.rotation.y=Math.random()*Math.PI;worldGroup.add(ridge)}
+ if(map.id==="costa"){const water=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({color:0x1d6682,roughness:.22,metalness:.28}));water.rotation.x=-Math.PI/2;water.position.set(center.x+180,-1.7,center.z-55);worldGroup.add(water)}
+ if(map.id==="noite"){const geo=new THREE.SphereGeometry(.12,8,6),mat=new THREE.MeshBasicMaterial({color:0xffd58a});for(let i=8;i<140;i+=8){const t=i/150,p=curve.getPointAt(t),tan=curve.getTangentAt(t),right=new THREE.Vector3().crossVectors(tan,new THREE.Vector3(0,1,0)).normalize();for(const side of [-1,1]){const marker=new THREE.Mesh(geo,mat);marker.position.copy(p).addScaledVector(right,side*(map.width*.5+1.1));marker.position.y+=.85;worldGroup.add(marker)}}}
 }
 function createCar(config,bot=false){
  const group=new THREE.Group(),paint=material(config.color,.34,.38),accent=material(config.accent,.38,.18),glass=material(0x101e2c,.18,.18),rubber=material(0x080b10,.95),rim=material(0xb7c1cb,.28,.82),dark=material(0x171c22,.82);
@@ -216,27 +223,28 @@ function createCar(config,bot=false){
  for(const x of [-.84,.84]){const mirror=new THREE.Mesh(new THREE.BoxGeometry(.22,.12,.18),dark);mirror.position.set(x,.96,-.42);group.add(mirror);for(const z of [-1.7,1.7]){const flap=new THREE.Mesh(new THREE.BoxGeometry(.3,.44,.035),material(0x1b1d22));flap.position.set(x*1.02,.18,z);group.add(flap)}}
  const number=new THREE.Mesh(new THREE.PlaneGeometry(.62,.42),accent);number.rotation.y=Math.PI/2;number.position.set(.79,.67,.0);group.add(number);
  const number2=number.clone();number2.position.x=-.79;number2.rotation.y=-Math.PI/2;group.add(number2);
- group.userData={wheels,config};group.scale.setScalar(bot?.92:1);return group;
+ group.userData={wheels,config,paint};group.scale.setScalar(bot?.92:1);return group;
 }
 function buildBots(){
  if(botRoot)worldGroup.remove(botRoot);botRoot=new THREE.Group();worldGroup.add(botRoot);state.botGroups=[];
- const count=state.bots;for(let i=0;i<count;i++){const config=CARS[(i+1)%CARS.length];const car=createCar(config,true);const shade=new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(i/count,.7,.52),roughness:.4,metalness:.25});car.traverse(o=>{if(o.isMesh&&o.material===car.userData?.paint)o.material=shade});botRoot.add(car);state.botGroups.push({group:car,t:(.018+i*.022),speed:.00004+Math.random()*.000012})}
+ const count=state.bots;for(let i=0;i<count;i++){const config=CARS[(i+1)%CARS.length];const car=createCar(config,true);const shade=new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(i/Math.max(count,1),.7,.52),roughness:.4,metalness:.25});car.traverse(o=>{if(o.isMesh&&o.material===car.userData.paint)o.material=shade});botRoot.add(car);state.botGroups.push({group:car,t:.024+Math.floor(i/2)*.008,lane:i%2===0?-2.0:2.0,speed:.000025+Math.random()*.00001})}
 }
 function buildWorld(){
  clearWorld();const map=MAPS[state.map];scene.background=new THREE.Color(map.sky);scene.fog=new THREE.Fog(map.fog,95,410);
  const curve=createRoute(map);state.trackCurve=curve;state.trackLength=curve.getLength();
- addGround(map);addRoad(map,curve);addScenery(map,curve);
+ addGround(map);addRoad(map,curve);addScenery(map,curve);addDistantLandscape(map,curve);
  player=createCar(CARS[state.car]);worldGroup.add(player);state.carGroup=player;
- const start=curve.getPointAt(.025);const tangent=curve.getTangentAt(.025);player.position.copy(start);player.position.y+=.05;player.rotation.y=Math.atan2(-tangent.x,-tangent.z);
+ const start=curve.getPointAt(.025);const tangent=curve.getTangentAt(.025);player.position.copy(start);player.position.y+=.05;state.yaw=Math.atan2(-tangent.x,-tangent.z);player.rotation.y=state.yaw;
+ const isNight=map.id==="noite";hemiLight.intensity=isNight?.42:2.1;sunLight.intensity=isNight?.18:2.4;sunLight.color.set(isNight?0x9bb8e8:0xffe7c4);
  buildBots();
  state.distance=0;state.speed=0;state.steer=0;state.time=0;state.gear=1;state.rpm=1100;state.position=0;
 }
 function updatePhysics(dt){
  if(!state.playing||!player)return;
  const acc=state.gas&&!state.brake?30:0,braking=state.brake?46:0;
- state.speed+=acc*dt;state.speed-=braking*dt;state.speed-=state.speed*(state.speed>0?0.22:1.2)*dt;state.speed=clamp(state.speed,0,58);
+ state.speed+=acc*dt;state.speed-=braking*dt;if(state.hand)state.speed=Math.max(0,state.speed-25*dt);state.speed-=state.speed*(state.speed>0?(state.hand?.65:.22):1.2)*dt;state.speed=clamp(state.speed,0,58);
  const steer=(state.left?-1:0)+(state.right?1:0);state.steer=THREE.MathUtils.damp(state.steer,steer,5,dt);
- const turnFactor=clamp(state.speed/13,.15,1.2);state.yaw+=state.steer*1.24*turnFactor*dt;
+ const turnFactor=clamp(state.speed/13,.15,1.2);state.yaw+=state.steer*1.24*turnFactor*(state.hand?1.35:1)*dt;
  const forward=new THREE.Vector3(-Math.sin(state.yaw),0,-Math.cos(state.yaw));
  player.position.addScaledVector(forward,state.speed*dt);
  player.rotation.y=state.yaw;
@@ -259,7 +267,7 @@ function updatePhysics(dt){
  $("stageName").textContent=map.name+" • "+Math.round(bestT*100)+"%";
  $("toast").textContent=state.hand?"FREIO DE MÃO":(!onRoad?"FORA DA PISTA":(state.time<3?"Prepare-se...":"Copiloto: mantenha o ritmo")));
  state.time+=dt;
- for(const bot of state.botGroups){bot.t=Math.min(.995,bot.t+bot.speed*dt*60);const bp=state.trackCurve.getPointAt(bot.t),bt=state.trackCurve.getTangentAt(bot.t),br=new THREE.Vector3().crossVectors(bt,new THREE.Vector3(0,1,0)).normalize();bot.group.position.copy(bp).addScaledVector(br,bot.group.position.x<0?1.8:-1.8);bot.group.position.y+=.08;bot.group.rotation.y=Math.atan2(-bt.x,-bt.z)}
+ for(const bot of state.botGroups){bot.t=Math.min(.995,bot.t+bot.speed*dt*60);const bp=state.trackCurve.getPointAt(bot.t),bt=state.trackCurve.getTangentAt(bot.t),br=new THREE.Vector3().crossVectors(bt,new THREE.Vector3(0,1,0)).normalize();bot.group.position.copy(bp).addScaledVector(br,bot.lane);bot.group.position.y+=.08;bot.group.rotation.y=Math.atan2(-bt.x,-bt.z)}
  if(bestT>.993){state.playing=false;$("toast").textContent="ETAPA CONCLUÍDA • "+state.time.toFixed(2)+" s";setTimeout(showMenu,1700)}
 }
 function updateCamera(dt){
@@ -285,7 +293,7 @@ function startRace(){
  $("menu").style.display="none";$("hud").style.display="block";$("stageName").textContent=MAPS[state.map].name;
 }
 function control(name,down){state[name]=down}
-const controlMap={left:"left",right:"right",gas:"gas",brake:"brake"};
+const controlMap={left:"left",right:"right",gas:"gas",brake:"brake",hand:"hand"};
 document.querySelectorAll("[data-control]").forEach(btn=>{
  const key=controlMap[btn.dataset.control];btn.addEventListener("pointerdown",e=>{e.preventDefault();btn.setPointerCapture(e.pointerId);control(key,true)});
  btn.addEventListener("pointerup",e=>{e.preventDefault();control(key,false)});btn.addEventListener("pointercancel",()=>control(key,false));btn.addEventListener("lostpointercapture",()=>control(key,false))
