@@ -9,6 +9,9 @@ const SAVE := "user://recordes.cfg"
 
 var track: Track
 var car: RallyCar
+var world_environment: WorldEnvironment
+var sun_light: DirectionalLight3D
+var selected_map := "serra_verde"
 var camera := Camera3D.new()
 var ui := CanvasLayer.new()
 var hud: Label
@@ -41,26 +44,26 @@ func _ready() -> void:
 		var e := InputEventKey.new()
 		e.keycode = a[1]
 		InputMap.action_add_event(a[0], e)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.55, 0.72, 0.9)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.5, 0.55, 0.65)
-	env.environment.fog_enabled = true
-	env.environment.fog_light_color = Color(0.55, 0.72, 0.9)
-	env.environment.fog_density = 0.004
-	add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-45, 35, 0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
-	add_child(sun)
-	_build_track()
+	world_environment = WorldEnvironment.new()
+	world_environment.environment = Environment.new()
+	world_environment.environment.background_mode = Environment.BG_COLOR
+	world_environment.environment.background_color = Color(0.48, 0.67, 0.82)
+	world_environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world_environment.environment.ambient_light_color = Color(0.48, 0.55, 0.49)
+	world_environment.environment.fog_enabled = true
+	world_environment.environment.fog_light_color = Color(0.55, 0.68, 0.73)
+	world_environment.environment.fog_density = 0.0028
+	add_child(world_environment)
+	sun_light = DirectionalLight3D.new()
+	sun_light.rotation_degrees = Vector3(-45, 35, 0)
+	sun_light.shadow_enabled = true
+	sun_light.directional_shadow_max_distance = 90.0
+	add_child(sun_light)
 	add_child(sound)
 	add_child(camera)
 	camera.position = Vector3(0, 5, 10)
 	add_child(ui)
+	_build_track()
 	_menu()
 
 func _build_track() -> void:
@@ -68,11 +71,47 @@ func _build_track() -> void:
 		remove_child(track)
 		track.queue_free()
 	track = Track.new()
+	track.map_id = selected_map
 	track.seed_value = stage_seed
 	add_child(track)
+	var info := track.get_map_info()
+	var environment := world_environment.environment
+	environment.background_color = info["sky"]
+	environment.ambient_light_color = info["ambient"]
+	environment.fog_light_color = info["fog"]
+	environment.fog_density = float(info["fog_density"])
+	sun_light.light_color = info["sun"]
+	sun_light.light_energy = 0.28 if selected_map == "rally_noturno" else 1.0
+
+func _selected_map_info() -> Dictionary:
+	for info in Track.MAP_CATALOG:
+		if info["id"] == selected_map:
+			return info
+	return Track.MAP_CATALOG[0]
+
+func _map_menu() -> void:
+	var box := _panel("SELECIONE O AMBIENTE")
+	box.columns = 1
+	for info in Track.MAP_CATALOG:
+		var id: String = info["id"]
+		var mark := "✓  " if id == selected_map else ""
+		var item := Button.new()
+		item.text = mark + str(info["name"]) + "   •   " + str(info["subtitle"])
+		item.tooltip_text = str(info["description"])
+		item.custom_minimum_size = Vector2(920, 72)
+		item.add_theme_font_size_override("font_size", 23)
+		item.pressed.connect(_select_map.bind(id))
+		box.add_child(item)
+	_button(box, "VOLTAR", _menu)
+
+func _select_map(id: String) -> void:
+	selected_map = id
+	stage_seed = 0
+	_build_track()
+	_menu()
 
 func _key() -> String:
-	return "%d_%d" % [stage_seed, car_index]
+	return "%s_%d_%d" % [selected_map, stage_seed, car_index]
 
 func _clear_ui() -> void:
 	for c in ui.get_children():
@@ -107,7 +146,14 @@ func _menu() -> void:
 	racing = false
 	sound.car = null
 	_clear_bots()
-	var box := _panel("RALLY — " + ("Etapa da Serra" if stage_seed == 0 else "Semente %d" % stage_seed))
+	if car:
+		remove_child(car)
+		car.queue_free()
+		car = null
+	var map_info := _selected_map_info()
+	var stage_label := "Etapa principal" if stage_seed == 0 else "Variação %d" % stage_seed
+	var box := _panel("RALLY DRIVE  •  " + str(map_info["name"]) + "  •  " + stage_label)
+	_button(box, "MAPAS E ETAPAS  —  " + str(map_info["name"]), _map_menu)
 	for i in CARS.size():
 		var best: float = records.get_value("tempo", "%d_%d" % [stage_seed, i], 0.0)
 		var label: String = CARS[i].name + ("  •  recorde " + _fmt(best) if best > 0 else "")
@@ -119,8 +165,8 @@ func _menu() -> void:
 	_button(box, "Telemetria: " + ("SIM" if show_telemetry else "NÃO"), func(): show_telemetry = not show_telemetry; _menu())
 	_button(box, "Bots: %d" % bot_count, func(): bot_count = (bot_count + 1) % 8; _menu())
 	_button(box, "Dificuldade: " + LEVELS[difficulty][0], func(): difficulty = (difficulty + 1) % 4; _menu())
-	_button(box, "Nova etapa aleatória", func(): stage_seed = randi_range(1, 9999); _build_track(); _menu())
-	_button(box, "Etapa da Serra", func(): stage_seed = 0; _build_track(); _menu())
+	_button(box, "Nova variação deste mapa", func(): stage_seed = randi_range(1, 9999); _build_track(); _menu())
+	_button(box, "Etapa principal deste mapa", func(): stage_seed = 0; _build_track(); _menu())
 	_button(box, "Motor: %d%%" % int(sound.engine_vol * 100),
 		func(): sound.engine_vol = fmod(sound.engine_vol + 0.5, 1.5); _menu())
 	_button(box, "Efeitos: %d%%" % int(sound.fx_vol * 100),
@@ -173,7 +219,7 @@ func _spawn_bots() -> void:
 	for i in bot_count:
 		var bot := RallyBot.new()
 		var cfg: Dictionary = CARS[i % CARS.size()].duplicate()
-		cfg.color = Color.from_hsv(i / 7.0, 0.75, 0.8)
+		cfg.color = Color.from_hsv(float(i) / 7.0, 0.75, 0.8)
 		bot.nick = NAMES[i]
 		bot.style = RallyBot.STYLES.keys()[i % 4]
 		bot.skill = LEVELS[difficulty][1] * randf_range(0.96, 1.03)
@@ -181,11 +227,15 @@ func _spawn_bots() -> void:
 		bot.car = RallyCar.new()
 		bot.car.setup(cfg)
 		add_child(bot.car)
-		var slot := i + 1 # o jogador fica na primeira vaga
-		var back := Vector3(2.2 if slot % 2 else -2.2, 1.0, (slot / 2) * 6.0)
-		bot.car.global_transform = Transform3D(Basis(), back)
+		var slot := i + 1
+		bot.car.global_transform = track.grid_transform(slot)
+		bot.car.linear_velocity = Vector3.ZERO
+		bot.car.angular_velocity = Vector3.ZERO
 		bots.append(bot)
-	car.global_position += Vector3(-2.2, 0, 0)
+	car.global_transform = track.grid_transform(0)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.sleeping = false
 
 func _position() -> int:
 	var pos := 1
@@ -235,12 +285,11 @@ func _touch(text: String, action: String, pos: Vector2) -> void:
 	ui.add_child(t)
 
 func _place(i: int) -> void:
-	var p := track.points[i]
-	var dir := track.points[mini(i + 1, track.points.size() - 1)] - p
-	car.global_transform = Transform3D(Basis.looking_at(dir), p + Vector3(0, 1.0, 0))
+	car.global_transform = track.path_transform(i, -2.15)
 	car.linear_velocity = Vector3.ZERO
 	car.angular_velocity = Vector3.ZERO
 	car._last_vel = Vector3.ZERO
+	car.sleeping = false
 
 func _physics_process(delta: float) -> void:
 	if not racing:
