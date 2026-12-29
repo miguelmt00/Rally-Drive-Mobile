@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#081525">
 <title>Rally Drive Mobile — Web Test</title>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
 <style>
 :root{--bg:#081525;--panel:rgba(9,20,34,.91);--line:rgba(255,255,255,.13);--accent:#3d8cff;--gold:#f0c36b;--muted:#a9b8ca}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;touch-action:none}
@@ -140,7 +143,11 @@ function canvasTexture(color,kind,repeatX=1,repeatY=1){
  }
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.repeat.set(repeatX,repeatY);texture.anisotropy=renderer.capabilities.getMaxAnisotropy();texture.needsUpdate=true;return texture;
 }
-function clearWorld(){while(worldGroup.children.length){const c=worldGroup.children[0];worldGroup.remove(c);c.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}wheelMeshes=[];headlightTargets=[];botRoot=null;player=null;dustSystem=null}
+function clearWorld(){
+ const sharedGeometry=new Set();if(hatchModelTemplate)hatchModelTemplate.traverse(o=>{if(o.isMesh&&o.geometry)sharedGeometry.add(o.geometry)});
+ while(worldGroup.children.length){const c=worldGroup.children[0];worldGroup.remove(c);c.traverse?.(o=>{if(o.geometry&&!sharedGeometry.has(o.geometry))o.geometry.dispose()})}
+ wheelMeshes=[];headlightTargets=[];botRoot=null;player=null;dustSystem=null
+}
 function createRoute(map){
  const pts=map.route.map(p=>new THREE.Vector3(p[0],p[1],p[2]));
  return new THREE.CatmullRomCurve3(pts,false,"centripetal",.35);
