@@ -282,17 +282,47 @@ func build(model: int, paint: Material) -> void:
 
 ## spin gira com a roda; pivot só esterça e acompanha a suspensão.
 func wheel(pivot: Node3D, spin: Node3D, side: float, model: int) -> void:
-	var rim := mat(Color(0.9, 0.9, 0.88) if model != 2 else Color(0.16, 0.16, 0.18), 0.85, 0.3)
-	var tyre := TorusMesh.new()
-	tyre.inner_radius = 0.22
-	tyre.outer_radius = 0.34
-	tyre.rings = 20
-	tyre.ring_segments = 8
-	part(tyre, Vector3.ZERO, mat(Color(0.03, 0.03, 0.03), 0.0, 0.95), Vector3(0, 0, PI / 2), spin).scale.y = 2.1
-	var flat := Vector3(0, 0, PI / 2)
-	disc(0.18, 0.03, Vector3(-side * 0.02, 0, 0), mat(Color(0.45, 0.45, 0.47), 0.9, 0.35), flat, spin)
-	disc(0.065, 0.06, Vector3(side * 0.1, 0, 0), rim, flat, spin)
-	for i in 12:
-		var a := TAU * i / 12.0
-		box(Vector3(0.03, 0.19, 0.04), Vector3(side * 0.1, cos(a) * 0.13, sin(a) * 0.13), rim, Vector3(a, 0, 0), spin)
-	box(Vector3(0.05, 0.1, 0.14), Vector3(side * 0.04, 0.05, 0.14), mat(Color(0.8, 0.05, 0.03)), Vector3.ZERO, pivot) # pinça
+	var rubber := mat(Color(0.025, 0.026, 0.028), 0.0, 0.96)
+	var sidewall := mat(Color(0.055, 0.057, 0.06), 0.0, 0.88)
+	var rim := mat(Color(0.76, 0.78, 0.8) if model != 2 else Color(0.13, 0.14, 0.16), 0.88, 0.26)
+	var steel := mat(Color(0.38, 0.41, 0.44), 0.86, 0.34)
+	var red := mat(Color(0.72, 0.035, 0.025), 0.25, 0.42)
+	var axle_axis := Vector3(0, 0, PI / 2)
+
+	# Carcaça larga do pneu, com ombro lateral e banda de rodagem.
+	var tyre := CylinderMesh.new()
+	tyre.top_radius = 0.355
+	tyre.bottom_radius = 0.355
+	tyre.height = 0.29
+	tyre.radial_segments = 36
+	part(tyre, Vector3.ZERO, rubber, axle_axis, spin)
+	for face in [-1.0, 1.0]:
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.265
+		ring.outer_radius = 0.305
+		ring.rings = 10
+		ring.ring_segments = 32
+		part(ring, Vector3(face * side * 0.147, 0, 0), sidewall, Vector3(0, PI / 2, 0), spin)
+		disc(0.235, 0.018, Vector3(face * side * 0.158, 0, 0), rim, axle_axis, spin)
+		disc(0.195, 0.012, Vector3(face * side * 0.17, 0, 0), steel, axle_axis, spin)
+		disc(0.07, 0.028, Vector3(face * side * 0.19, 0, 0), rim, axle_axis, spin)
+		for i in 12:
+			var angle := TAU * float(i) / 12.0
+			var spoke := BoxMesh.new()
+			spoke.size = Vector3(0.025, 0.17, 0.035)
+			part(spoke, Vector3(face * side * 0.19, cos(angle) * 0.12, sin(angle) * 0.12), rim,
+				Vector3(angle, 0, 0), spin)
+		for i in 5:
+			var angle := TAU * float(i) / 5.0
+			var nut := SphereMesh.new()
+			nut.radius = 0.017
+			nut.height = 0.034
+			part(nut, Vector3(face * side * 0.205, cos(angle) * 0.085, sin(angle) * 0.085), steel, Vector3.ZERO, spin)
+		box(Vector3(0.045, 0.12, 0.09), Vector3(face * side * 0.12, 0.105, 0.13), red, Vector3.ZERO, spin)
+
+	# Sulcos transversais repetidos em volta da banda.
+	for i in 24:
+		var angle := TAU * float(i) / 24.0
+		box(Vector3(0.205, 0.035, 0.058),
+			Vector3(0, cos(angle) * 0.357, sin(angle) * 0.357),
+			sidewall, Vector3(angle, 0, 0), spin)
