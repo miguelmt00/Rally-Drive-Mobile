@@ -182,4 +182,4 @@ def render(path):
             lum=.5+.55*max(n@L,0)+.15*max(n[1],0); spec=(1-ro)*.55*max(n@half,0)**25
             d.polygon([(((v%2)*W+W/2+q@right*140)*K,((v//2)*Hh+Hh/2+25-q@up*140)*K) for q in p],fill=tuple(int(min(1,k*lum+spec)*255) for k in c))
     img.resize((W*2,Hh*2),Image.LANCZOS).save(path)
-glb('models/hatch.glb'); render('/tmp/previa.png'); print(sum(map(len,tris.values())),'triângulos')
+glb('hatch.glb'); render('/tmp/previa.png'); print(sum(map(len,tris.values())),'triângulos')
