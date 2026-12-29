@@ -187,6 +187,7 @@ func _start(i: int) -> void:
 	_place(0)
 	progress = 0
 	_spawn_bots()
+	_apply_vehicle_lights()
 	time = 0.0
 	countdown = 3.0
 	racing = true
@@ -236,6 +237,13 @@ func _spawn_bots() -> void:
 	car.linear_velocity = Vector3.ZERO
 	car.angular_velocity = Vector3.ZERO
 	car.sleeping = false
+
+func _apply_vehicle_lights() -> void:
+	var night := selected_map == "rally_noturno"
+	if car:
+		car.set_headlights(night)
+	for bot in bots:
+		bot.car.set_headlights(night)
 
 func _position() -> int:
 	var pos := 1
