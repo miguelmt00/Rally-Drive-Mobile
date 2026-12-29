@@ -67,6 +67,7 @@ button:active,.selected{border-color:#75b1ff!important;background:rgba(37,92,160
 </div>
 <script type="module">
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
 
 const MAPS=[
  {id:"serra",name:"Serra Verde",type:"Floresta • terra e cascalho",desc:"Pinheiros, vales, pedras e curvas de montanha.",ground:0x29452a,road:0x70543b,sky:0x8eb7d4,fog:0x9bb8c2,trees:"pine",surface:"terra",width:9,
@@ -90,7 +91,8 @@ const CARS=[
 const state={map:0,car:0,bots:3,difficulty:1,transmission:0,playing:false,speed:0,steer:0,yaw:0,position:0,distance:0,time:0,gear:1,rpm:1100,camera:0,gas:false,brake:false,left:false,right:false,hand:false,carGroup:null,botGroups:[],trackCurve:null,trackLength:0,routePoints:[],lastTime:0};
 const $=id=>document.getElementById(id);
 let scene,renderer,camera,clock,player,worldGroup,roadGroup,sceneryGroup,botRoot,hemiLight,sunLight;
-let wheelMeshes=[];
+let wheelMeshes=[],hatchModelTemplate=null,engineAudio=null,dustSystem=null,headlightTargets=[];
+const HATCH_MODEL_URL="https://cdn.jsdelivr.net/gh/miguelmt00/Rally-Drive-Mobile@fix/visual-e-mapas/hatch.glb";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function buildRenderer(){
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
@@ -101,13 +103,44 @@ function buildRenderer(){
  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,1200);
  clock=new THREE.Clock();worldGroup=new THREE.Group();scene.add(worldGroup);
  hemiLight=new THREE.HemisphereLight(0xd7eaff,0x423c31,2.1);scene.add(hemiLight);
- sunLight=new THREE.DirectionalLight(0xffe7c4,2.4);sunLight.position.set(-55,90,30);sunLight.castShadow=true;sunLight.shadow.mapSize.set(1024,1024);sunLight.shadow.camera.left=-100;sunLight.shadow.camera.right=100;sunLight.shadow.camera.top=100;sunLight.shadow.camera.bottom=-100;scene.add(sunLight);
+ sunLight=new THREE.DirectionalLight(0xffe7c4,2.4);sunLight.position.set(-55,90,30);sunLight.castShadow=true;sunLight.shadow.mapSize.set(2048,2048);sunLight.shadow.camera.left=-115;sunLight.shadow.camera.right=115;sunLight.shadow.camera.top=115;sunLight.shadow.camera.bottom=-115;sunLight.shadow.bias=-0.00018;scene.add(sunLight);
+ const fill=new THREE.DirectionalLight(0xb8d5ed,.65);fill.position.set(70,35,-80);scene.add(fill);
  window.addEventListener("resize",resize);
+ loadHatchModel();
  animate();
 }
 function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
 function material(color,rough=.85,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal})}
-function clearWorld(){while(worldGroup.children.length){const c=worldGroup.children[0];worldGroup.remove(c);c.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}wheelMeshes=[];botRoot=null;player=null}
+function loadHatchModel(){
+ const loader=new GLTFLoader();
+ loader.load(HATCH_MODEL_URL,gltf=>{
+  hatchModelTemplate=gltf.scene;
+  hatchModelTemplate.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;if(Array.isArray(node.material)){node.material.forEach(m=>{m.envMapIntensity=1.15})}else if(node.material){node.material.envMapIntensity=1.15}}});
+  if(!state.playing){buildWorld();$("toast").textContent="Modelo 3D original do hatch carregado."}
+ },undefined,error=>{console.warn("GLB do hatch não carregou; usando carro reserva.",error);hatchModelTemplate=null});
+}
+function canvasTexture(color,kind,repeatX=1,repeatY=1){
+ const size=256,canvas=document.createElement("canvas");canvas.width=size;canvas.height=size;
+ const ctx=canvas.getContext("2d"),base=new THREE.Color(color),img=ctx.createImageData(size,size);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const n=(Math.random()-.5)*.2+Math.sin(x*.21+y*.07)*.018+Math.cos(y*.17-x*.05)*.014;
+  const f=1+n,ix=(y*size+x)*4;
+  img.data[ix]=Math.max(0,Math.min(255,base.r*255*f));
+  img.data[ix+1]=Math.max(0,Math.min(255,base.g*255*f));
+  img.data[ix+2]=Math.max(0,Math.min(255,base.b*255*f));
+  img.data[ix+3]=255;
+ }
+ ctx.putImageData(img,0,0);
+ if(kind==="terra"||kind==="areia"||kind==="lama"||kind==="cascalho"){
+  for(let i=0;i<1800;i++){ctx.fillStyle=i%3===0?"rgba(255,240,215,.13)":"rgba(25,17,12,.12)";const x=Math.random()*size,y=Math.random()*size,r=Math.random()*2.2;ctx.fillRect(x,y,r,r)}
+ }
+ if(kind==="asfalto"||kind==="terra"||kind==="cascalho"){
+  ctx.save();ctx.globalAlpha=.17;ctx.strokeStyle=kind==="asfalto"?"#090b0d":"#291e16";ctx.lineWidth=5;
+  for(const x of [size*.28,size*.72]){ctx.beginPath();ctx.moveTo(x,0);ctx.bezierCurveTo(x+3,70,x-4,175,x+2,size);ctx.stroke()}ctx.restore();
+ }
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;texture.wrapT=THREE.RepeatWrapping;texture.repeat.set(repeatX,repeatY);texture.anisotropy=renderer.capabilities.getMaxAnisotropy();texture.needsUpdate=true;return texture;
+}
+function clearWorld(){while(worldGroup.children.length){const c=worldGroup.children[0];worldGroup.remove(c);c.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}wheelMeshes=[];headlightTargets=[];botRoot=null;player=null;dustSystem=null}
 function createRoute(map){
  const pts=map.route.map(p=>new THREE.Vector3(p[0],p[1],p[2]));
  return new THREE.CatmullRomCurve3(pts,false,"centripetal",.35);
@@ -125,14 +158,16 @@ function sampleRoad(curve,width,materialObj){
  const mesh=new THREE.Mesh(geo,materialObj);mesh.receiveShadow=true;mesh.castShadow=false;return mesh;
 }
 function addGround(map){
- const ground=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000,1,1),material(map.ground,1));ground.rotation.x=-Math.PI/2;ground.position.y=-.9;ground.receiveShadow=true;worldGroup.add(ground);
- // ruído visual leve do terreno
- const terrainGeo=new THREE.PlaneGeometry(850,850,100,100);const pos=terrainGeo.attributes.position;
- for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getY(i);const h=(Math.sin(x*.018)*Math.cos(z*.021)+Math.sin((x+z)*.043)*.35)*1.8;pos.setZ(i,h)}
- terrainGeo.computeVertexNormals();const relief=new THREE.Mesh(terrainGeo,material(map.ground,1));relief.rotation.x=-Math.PI/2;relief.position.y=-.92;relief.receiveShadow=true;worldGroup.add(relief);
+ const terrainGeo=new THREE.PlaneGeometry(850,850,140,140),pos=terrainGeo.attributes.position;
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getY(i);const broad=Math.sin(x*.012)*Math.cos(z*.014)*4.0;const detail=(Math.sin(x*.045+z*.021)+Math.cos(z*.038-x*.017))*.7;const valley=Math.sin((x+z)*.006)*2.0;pos.setZ(i,broad+detail+valley)}
+ terrainGeo.computeVertexNormals();
+ const terrainMat=material(map.ground,1);terrainMat.map=canvasTexture(map.ground,"ground",34,34);terrainMat.color.set(0xffffff);
+ const relief=new THREE.Mesh(terrainGeo,terrainMat);relief.rotation.x=-Math.PI/2;relief.position.y=-.92;relief.receiveShadow=true;relief.castShadow=false;worldGroup.add(relief);
 }
 function addRoad(map,curve){
- const roadMat=material(map.road,.94),shoulder=material(map.id==="costa"?0x646b70:map.id==="alpes"?0xe1e7e9:0x847b6b,1);
+ const roadMat=material(map.road,.98),shoulder=material(map.id==="costa"?0x646b70:map.id==="alpes"?0xe1e7e9:0x847b6b,1);
+ roadMat.map=canvasTexture(map.road,map.surface,1,1);roadMat.color.set(0xffffff);roadMat.bumpMap=roadMat.map;roadMat.bumpScale=map.surface==="asfalto"?.025:.07;
+ shoulder.map=canvasTexture(map.id==="alpes"?0xdce4e8:0x777064,"cascalho",1,1);shoulder.color.set(0xffffff);
  worldGroup.add(sampleRoad(curve,map.width+2.7,shoulder));worldGroup.add(sampleRoad(curve,map.width,roadMat));
  const edgeMat=material(map.id==="noite"?0xf2d79a:0xe5d9bd,.9);
  for(const side of [-1,1]){
@@ -190,40 +225,86 @@ function addDistantLandscape(map,curve){
  if(map.id==="costa"){const water=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({color:0x1d6682,roughness:.22,metalness:.28}));water.rotation.x=-Math.PI/2;water.position.set(center.x+180,-1.7,center.z-55);worldGroup.add(water)}
  if(map.id==="noite"){const geo=new THREE.SphereGeometry(.12,8,6),mat=new THREE.MeshBasicMaterial({color:0xffd58a});for(let i=8;i<140;i+=8){const t=i/150,p=curve.getPointAt(t),tan=curve.getTangentAt(t),right=new THREE.Vector3().crossVectors(tan,new THREE.Vector3(0,1,0)).normalize();for(const side of [-1,1]){const marker=new THREE.Mesh(geo,mat);marker.position.copy(p).addScaledVector(right,side*(map.width*.5+1.1));marker.position.y+=.85;worldGroup.add(marker)}}}
 }
-function createCar(config,bot=false){
- const group=new THREE.Group(),paint=material(config.color,.34,.38),accent=material(config.accent,.38,.18),glass=material(0x101e2c,.18,.18),rubber=material(0x080b10,.95),rim=material(0xb7c1cb,.28,.82),dark=material(0x171c22,.82);
- const bodyShape=new THREE.Shape();bodyShape.moveTo(2.05,.22);bodyShape.lineTo(2.04,.60);bodyShape.quadraticCurveTo(1.92,.78,1.54,.80);bodyShape.lineTo(.92,.96);bodyShape.quadraticCurveTo(.62,1.04,.2,1.04);bodyShape.lineTo(-1.05,1.0);bodyShape.quadraticCurveTo(-1.55,.88,-1.83,.71);bodyShape.lineTo(-2.05,.59);bodyShape.lineTo(-2.04,.23);bodyShape.closePath();
- const bodyGeo=new THREE.ExtrudeGeometry(bodyShape,{depth:1.55,bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.075,bevelThickness:.075,curveSegments:8});bodyGeo.translate(0,0,-.775);bodyGeo.rotateY(Math.PI/2);
- const body=new THREE.Mesh(bodyGeo,paint);body.castShadow=true;body.receiveShadow=true;group.add(body);
- // cabine com para-brisa inclinado e vidros escuros
- const cabinShape=new THREE.Shape();cabinShape.moveTo(1.15,.99);cabinShape.lineTo(.68,1.57);cabinShape.quadraticCurveTo(.58,1.66,.37,1.66);cabinShape.lineTo(-.78,1.63);cabinShape.quadraticCurveTo(-1.02,1.59,-1.18,1.06);cabinShape.closePath();
- const cabinGeo=new THREE.ExtrudeGeometry(cabinShape,{depth:1.28,bevelEnabled:true,bevelSegments:2,bevelSize:.025,bevelThickness:.03});cabinGeo.translate(0,0,-.64);cabinGeo.rotateY(Math.PI/2);
- const cabin=new THREE.Mesh(cabinGeo,glass);cabin.castShadow=true;group.add(cabin);
- // teto pintado separado
- const roof=new THREE.Mesh(new THREE.BoxGeometry(1.27,.09,1.28),paint);roof.position.set(0,1.62,-.05);roof.castShadow=true;group.add(roof);
- // faixas brancas longitudinais
- for(const x of [-.28,.28]){const stripe=new THREE.Mesh(new THREE.BoxGeometry(.19,.025,1.22),accent);stripe.position.set(x,1.087,-1.28);group.add(stripe);const roofStripe=new THREE.Mesh(new THREE.BoxGeometry(.19,.018,1.2),accent);roofStripe.position.set(x,1.675,-.06);group.add(roofStripe)}
- // capô/frente com entradas
- const hood=new THREE.Mesh(new THREE.BoxGeometry(1.48,.035,.7),accent);hood.position.set(0,.97,-1.55);group.add(hood);
- const grille=new THREE.Mesh(new THREE.BoxGeometry(.8,.24,.06),dark);grille.position.set(0,.43,-2.04);group.add(grille);
- for(const x of [-.55,.55]){const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.16,.16,.08,20),material(0xfff0bd,.2,.25));lamp.rotation.x=Math.PI/2;lamp.position.set(x,.69,-1.96);group.add(lamp)}
- if(config.kind==="hatch"){for(const x of [-.78,.78]){const aux=new THREE.Mesh(new THREE.CylinderGeometry(.14,.14,.08,20),material(0xfff2ca,.2,.25));aux.rotation.x=Math.PI/2;aux.position.set(x,.57,-2.02);group.add(aux)}}
- if(config.kind==="classic"){const square=new THREE.Mesh(new THREE.BoxGeometry(1.72,.17,.08),dark);square.position.set(0,.83,1.86);group.add(square)}
- else{const wing=new THREE.Mesh(new THREE.BoxGeometry(1.72,.07,.38),dark);wing.position.set(0,1.25,1.7);group.add(wing);for(const x of [-.62,.62]){const support=new THREE.Mesh(new THREE.BoxGeometry(.07,.32,.1),dark);support.position.set(x,1.12,1.7);group.add(support)}}
- const wheels=[];
- for(const x of [-.91,.91])for(const z of [-1.32,1.32]){
-  const pivot=new THREE.Group();pivot.position.set(x,.43,z);group.add(pivot);
-  const tire=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.27,24,1),rubber);tire.rotation.z=Math.PI/2;tire.castShadow=true;pivot.add(tire);
-  const rimMesh=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.285,20,1),rim);rimMesh.rotation.z=Math.PI/2;pivot.add(rimMesh);
-  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.3,16),dark);hub.rotation.z=Math.PI/2;pivot.add(hub);
-  for(let j=0;j<10;j++){const spoke=new THREE.Mesh(new THREE.BoxGeometry(.025,.22,.045),accent);const a=j*Math.PI/5;spoke.position.set(x<0?-.15:.15,Math.cos(a)*.12,Math.sin(a)*.12);spoke.rotation.x=a;pivot.add(spoke)}
-  wheels.push({pivot,tire,front:z<0});
+function addWheel(group,x,z,accent){
+ const side=Math.sign(x),pivot=new THREE.Group();pivot.position.set(x,.43,z);group.add(pivot);
+ const spin=new THREE.Group();pivot.add(spin);
+ const tireMat=material(0x101113,.96,0),sideMat=material(0x191b1d,.92,0),rimMat=material(accent,.28,.82),metal=material(0x8f969d,.28,.88),discMat=material(0x454b51,.55,.72),caliperMat=material(0xb32325,.42,.35);
+ const tire=new THREE.Mesh(new THREE.CylinderGeometry(.385,.385,.31,40,1),tireMat);tire.rotation.z=Math.PI/2;tire.castShadow=true;spin.add(tire);
+ for(const face of [-1,1]){
+  const outward=face*side;
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.245,.035,10,36),sideMat);ring.rotation.y=Math.PI/2;ring.position.x=outward*.157;spin.add(ring);
+  const rim=new THREE.Mesh(new THREE.CylinderGeometry(.245,.245,.022,36),rimMat);rim.rotation.z=Math.PI/2;rim.position.x=outward*.145;spin.add(rim);
+  const disc=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,.018,32),discMat);disc.rotation.z=Math.PI/2;disc.position.x=outward*.13;spin.add(disc);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.065,.065,.035,16),metal);hub.rotation.z=Math.PI/2;hub.position.x=outward*.17;spin.add(hub);
+  for(let j=0;j<10;j++){const a=j*Math.PI/5,spoke=new THREE.Mesh(new THREE.BoxGeometry(.025,.19,.035),metal);spoke.position.set(outward*.17,Math.cos(a)*.115,Math.sin(a)*.115);spoke.rotation.x=a;spin.add(spoke)}
+  for(let j=0;j<5;j++){const a=j*Math.PI*2/5,nut=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),material(0x25282b,.25,.8));nut.position.set(outward*.19,Math.cos(a)*.075,Math.sin(a)*.075);spin.add(nut)}
+  const caliper=new THREE.Mesh(new THREE.BoxGeometry(.075,.16,.1),caliperMat);caliper.position.set(outward*.1,.12,.12);spin.add(caliper);
  }
- // retrovisores e mud flaps
- for(const x of [-.84,.84]){const mirror=new THREE.Mesh(new THREE.BoxGeometry(.22,.12,.18),dark);mirror.position.set(x,.96,-.42);group.add(mirror);for(const z of [-1.7,1.7]){const flap=new THREE.Mesh(new THREE.BoxGeometry(.3,.44,.035),material(0x1b1d22));flap.position.set(x*1.02,.18,z);group.add(flap)}}
- const number=new THREE.Mesh(new THREE.PlaneGeometry(.62,.42),accent);number.rotation.y=Math.PI/2;number.position.set(.79,.67,.0);group.add(number);
- const number2=number.clone();number2.position.x=-.79;number2.rotation.y=-Math.PI/2;group.add(number2);
- group.userData={wheels,config,paint};group.scale.setScalar(bot?.92:1);return group;
+ // blocos de banda de rodagem separados deixam o pneu legível durante a rotação.
+ for(let j=0;j<24;j++){const a=j*Math.PI/12,block=new THREE.Mesh(new THREE.BoxGeometry(.22,.042,.07),sideMat);block.position.set(0,Math.cos(a)*.382,Math.sin(a)*.382);block.rotation.x=a;spin.add(block)}
+ return {pivot,spin,front:z<0,tire};
+}
+function addRallyInterior(group){
+ const cageMat=material(0xb8bec5,.72,.48),seatMat=material(0x171c22,.2,.72);
+ function bar(a,b,r=.025){
+  const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),dir=end.clone().sub(start),mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,dir.length(),10),cageMat);
+  mesh.position.copy(start).add(end).multiplyScalar(.5);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());group.add(mesh);
+ }
+ for(const x of [-.48,.48]){
+  bar([x,.36,.72],[x,.93,.52]);bar([x,.93,.52],[x,.95,-.25]);bar([x,.95,-.25],[x,.42,-.45]);
+  const seat=new THREE.Mesh(new THREE.BoxGeometry(.36,.53,.35),seatMat);seat.position.set(x,.63,.18);seat.rotation.x=-.12;group.add(seat);
+ }
+ bar([-.48,.91,.52],[.48,.91,.52]);bar([-.48,.95,-.25],[.48,.95,-.25]);bar([-.48,.36,.72],[.48,.36,.72]);
+}
+function createCar(config,bot=false){
+ const group=new THREE.Group(),paint=material(config.color,.3,.45),accent=material(config.accent,.32,.4),glass=material(0x101e2c,.16,.22),dark=material(0x11161c,.8),carbon=material(0x171b20,.42,.5);
+ const bodyLayer=new THREE.Group();group.add(bodyLayer);
+ let modelSource=null;
+ if(config.kind==="hatch"&&hatchModelTemplate){
+  modelSource=hatchModelTemplate.clone(true);modelSource.position.y=.39;modelSource.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;node.material=node.material.clone();if(node.material.roughness!==undefined)node.material.roughness=Math.max(.28,node.material.roughness);}});
+  bodyLayer.add(modelSource);
+  addRallyInterior(bodyLayer);
+ }else{
+  const bodyShape=new THREE.Shape();bodyShape.moveTo(2.05,.18);bodyShape.lineTo(2.04,.55);bodyShape.quadraticCurveTo(1.92,.8,1.52,.84);bodyShape.lineTo(.94,1.0);bodyShape.quadraticCurveTo(.6,1.1,.18,1.1);bodyShape.lineTo(-1.05,1.04);bodyShape.quadraticCurveTo(-1.58,.9,-1.86,.68);bodyShape.lineTo(-2.05,.56);bodyShape.lineTo(-2.04,.2);bodyShape.closePath();
+  const bodyGeo=new THREE.ExtrudeGeometry(bodyShape,{depth:1.58,bevelEnabled:true,bevelSegments:5,steps:1,bevelSize:.085,bevelThickness:.085,curveSegments:12});bodyGeo.translate(0,0,-.79);bodyGeo.rotateY(Math.PI/2);
+  const body=new THREE.Mesh(bodyGeo,paint);body.castShadow=true;body.receiveShadow=true;bodyLayer.add(body);
+  const cabinShape=new THREE.Shape();cabinShape.moveTo(1.18,1.0);cabinShape.lineTo(.68,1.58);cabinShape.quadraticCurveTo(.57,1.7,.34,1.7);cabinShape.lineTo(-.82,1.66);cabinShape.quadraticCurveTo(-1.08,1.58,-1.2,1.07);cabinShape.closePath();
+  const cabinGeo=new THREE.ExtrudeGeometry(cabinShape,{depth:1.28,bevelEnabled:true,bevelSegments:4,bevelSize:.03,bevelThickness:.035});cabinGeo.translate(0,0,-.64);cabinGeo.rotateY(Math.PI/2);
+  const cabin=new THREE.Mesh(cabinGeo,glass);cabin.castShadow=true;bodyLayer.add(cabin);
+  const roof=new THREE.Mesh(new THREE.BoxGeometry(1.28,.075,1.23),paint);roof.position.set(0,1.68,-.07);bodyLayer.add(roof);
+  const hood=new THREE.Mesh(new THREE.BoxGeometry(1.48,.035,.7),accent);hood.position.set(0,1.0,-1.52);bodyLayer.add(hood);
+  for(const x of [-.31,.31]){const stripe=new THREE.Mesh(new THREE.BoxGeometry(.16,.018,1.19),accent);stripe.position.set(x,1.04,-1.2);bodyLayer.add(stripe)}
+  const glassMat=glass.clone();glassMat.transparent=true;glassMat.opacity=.88;
+  for(const side of [-1,1]){
+   const flareCurve=[];
+   for(let i=0;i<=18;i++){const a=Math.PI*i/18;flareCurve.push(new THREE.Vector3(side*.91,.43+.47*Math.sin(a),-1.3+.47*Math.cos(a)))}
+   for(const z of [-1.3,1.3]){const points=[];for(let i=0;i<=18;i++){const a=Math.PI*i/18;points.push(new THREE.Vector3(side*.92,.43+.46*Math.sin(a),z+.46*Math.cos(a)))}const flare=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),28,.055,8,false),carbon);bodyLayer.add(flare)}
+   const skirt=new THREE.Mesh(new THREE.BoxGeometry(.12,.16,1.75),carbon);skirt.position.set(side*.83,.28,0);bodyLayer.add(skirt);
+   const mirror=new THREE.Mesh(new THREE.BoxGeometry(.18,.11,.2),dark);mirror.position.set(side*.87,.97,-.55);bodyLayer.add(mirror);
+   const doorLine=new THREE.Mesh(new THREE.BoxGeometry(.012,.43,1.05),carbon);doorLine.position.set(side*.814,.52,.15);bodyLayer.add(doorLine);
+   const numberMat=new THREE.MeshStandardMaterial({color:0xf3f3ed,roughness:.65});
+   const number=new THREE.Mesh(new THREE.PlaneGeometry(.47,.38),numberMat);number.rotation.y=side*Math.PI/2;number.position.set(side*.824,.65,.05);bodyLayer.add(number);
+   const numberBar=new THREE.Mesh(new THREE.BoxGeometry(.015,.04,.7),accent);numberBar.position.set(side*.83,.88,.05);bodyLayer.add(numberBar);
+  }
+  const splitter=new THREE.Mesh(new THREE.BoxGeometry(1.75,.12,.34),carbon);splitter.position.set(0,.27,-1.96);bodyLayer.add(splitter);
+  const grille=new THREE.Mesh(new THREE.BoxGeometry(.7,.22,.065),dark);grille.position.set(0,.46,-2.02);bodyLayer.add(grille);
+  for(const x of [-.57,-.19,.19,.57]){const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.125,.125,.07,24),material(0xfff0cf,.2,.12));lamp.rotation.x=Math.PI/2;lamp.position.set(x,.69,-2.02);bodyLayer.add(lamp)}
+  const tail=new THREE.Mesh(new THREE.BoxGeometry(1.55,.18,.08),dark);tail.position.set(0,.55,1.94);bodyLayer.add(tail);
+  for(const x of [-.63,.63]){const wingSupport=new THREE.Mesh(new THREE.BoxGeometry(.055,.32,.1),carbon);wingSupport.position.set(x,1.08,1.68);bodyLayer.add(wingSupport)}
+  const wing=new THREE.Mesh(new THREE.BoxGeometry(1.78,.07,.38),config.kind==="classic"?accent:carbon);wing.position.set(0,1.28,1.7);bodyLayer.add(wing);
+  const diffuser=new THREE.Mesh(new THREE.BoxGeometry(1.45,.17,.22),carbon);diffuser.position.set(0,.25,1.93);bodyLayer.add(diffuser);
+  const exhaust=new THREE.Mesh(new THREE.CylinderGeometry(.07,.08,.22,16),material(0x777e85,.8,.3));exhaust.rotation.x=Math.PI/2;exhaust.position.set(.55,.31,2.0);bodyLayer.add(exhaust);
+  if(config.kind==="classic"){const roofLamp=new THREE.Mesh(new THREE.BoxGeometry(1.2,.12,.2),accent);roofLamp.position.set(0,1.75,-.5);bodyLayer.add(roofLamp)}
+ }
+ const wheels=[];
+ for(const x of [-.93,.93])for(const z of [-1.3,1.3])wheels.push(addWheel(group,x,z,config.kind==="sedan"?0x1c2229:0xb6bec8));
+ // Faróis projetam luz na pista, especialmente no mapa noturno.
+ for(const x of [-.5,.5]){
+  const target=new THREE.Object3D();target.position.set(x*.2,.22,-26);group.add(target);
+  const spot=new THREE.SpotLight(0xffefc9,0,62,Math.PI*.105,.58,1.2);spot.position.set(x,.68,-1.72);spot.target=target;spot.castShadow=false;group.add(spot);headlightTargets.push(spot);
+ }
+ const numberMark=new THREE.Mesh(new THREE.PlaneGeometry(.22,.16),accent);numberMark.position.set(0,1.03,-1.25);bodyLayer.add(numberMark);
+ group.userData={wheels,config,paint,bodyLayer,headlights:headlightTargets.slice(-2)};group.scale.setScalar(bot?.94:1);return group;
 }
 function buildBots(){
  if(botRoot)worldGroup.remove(botRoot);botRoot=new THREE.Group();worldGroup.add(botRoot);state.botGroups=[];
