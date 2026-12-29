@@ -182,18 +182,26 @@ func get_map_info() -> Dictionary:
 			return info
 	return MAP_CATALOG[0]
 
-func grid_transform(slot: int) -> Transform3D:
+func path_transform(index: int, lateral := -2.15) -> Transform3D:
 	if points.size() < 2:
-		return Transform3D(Basis.IDENTITY, Vector3(0, 0.9, 0))
-	var forward := (points[1] - points[0]).normalized()
+		return Transform3D(Basis.IDENTITY, Vector3(0, 0.89, 0))
+	var point_index := clampi(index, 0, points.size() - 2)
+	var forward := (points[point_index + 1] - points[point_index]).normalized()
 	var right := forward.cross(Vector3.UP).normalized()
 	if right.length_squared() < 0.1:
 		right = Vector3.RIGHT
-	var lane := -2.15 if slot % 2 == 0 else 2.15
-	var row := int(slot / 2)
-	var position := points[0] + right * lane - forward * (float(row) * 5.5)
+	var position := points[point_index] + right * lateral
 	position.y += 0.89
 	return Transform3D(Basis.looking_at(forward, Vector3.UP), position)
+
+func grid_transform(slot: int) -> Transform3D:
+	if points.size() < 2:
+		return Transform3D(Basis.IDENTITY, Vector3(0, 0.89, 0))
+	var lane := -2.15 if slot % 2 == 0 else 2.15
+	var row := int(slot / 2)
+	var transform := path_transform(0, lane)
+	transform.origin -= transform.basis.z * (float(row) * 5.5)
+	return transform
 
 func _ready() -> void:
 	if not MAP_STAGES.has(map_id):
@@ -470,16 +478,15 @@ func _build_vegetation() -> void:
 			var offset := widths[i] * 0.5 + _rng.randf_range(7.0, 20.0)
 			var position := points[i] + right * side * offset
 			position.y -= minf(maxf(offset - widths[i] * 0.5 - 2.0, 0.0) * 0.13, 10.0)
+			var yaw := _rng.randf_range(0.0, TAU)
 			if style == "desert":
 				var scale := _rng.randf_range(0.7, 2.0)
-				var yaw := _rng.randf_range(0.0, TAU)
 				var basis := Basis(Vector3.UP, yaw).scaled(Vector3(scale * 1.3, scale * 0.55, scale))
 				rocks.append(Transform3D(basis, position + Vector3.UP * (scale * 0.35)))
 				if _rng.randf() < 0.35:
 					broad_canopies.append(Transform3D(basis, position + Vector3.UP * (scale * 0.65)))
 			else:
 				var scale := _rng.randf_range(0.78, 1.35)
-				var yaw := _rng.randf_range(0.0, TAU)
 				var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale)
 				trunks.append(Transform3D(basis, position + Vector3.UP * (1.35 * scale)))
 				if style in ["broadleaf", "coastal"]:
