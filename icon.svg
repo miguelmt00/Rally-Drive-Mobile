@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#174ca4"/>
+      <stop offset="1" stop-color="#071a3d"/>
+    </linearGradient>
+    <linearGradient id="car" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cbd8e8"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="25" fill="url(#bg)"/>
+  <path d="M-5 105 C29 81 43 48 76 22 L112 -5 L143 19 C104 52 90 83 53 133Z" fill="#d5e3f5" opacity=".18"/>
+  <path d="M5 113 C38 87 56 55 95 19" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="9 9" opacity=".75"/>
+  <g transform="translate(64 70) rotate(-24)">
+    <rect x="-19" y="-34" width="38" height="68" rx="12" fill="#050b18"/>
+    <rect x="-17" y="-36" width="34" height="72" rx="11" fill="url(#car)" stroke="#ffffff" stroke-width="2"/>
+    <path d="M-12 -22 Q0 -30 12 -22 L11 -8 Q0 -13 -11 -8Z" fill="#102c52"/>
+    <path d="M-11 7 Q0 12 11 7 L12 20 Q0 27 -12 20Z" fill="#17385f"/>
+    <rect x="-14" y="-2" width="28" height="5" rx="2" fill="#1a58bb"/>
+    <path d="M-16 -31 H16" stroke="#1a58bb" stroke-width="5"/>
+    <path d="M-15 29 H15" stroke="#1a58bb" stroke-width="5"/>
+    <g fill="#030914">
+      <rect x="-24" y="-22" width="7" height="17" rx="3"/>
+      <rect x="17" y="-22" width="7" height="17" rx="3"/>
+      <rect x="-24" y="12" width="7" height="17" rx="3"/>
+      <rect x="17" y="12" width="7" height="17" rx="3"/>
+    </g>
+    <g fill="#dbe7f5">
+      <rect x="-12" y="-39" width="8" height="3" rx="1"/>
+      <rect x="4" y="-39" width="8" height="3" rx="1"/>
+    </g>
+  </g>
+  <path d="M82 97 l24 0" stroke="#f6c84a" stroke-width="4" stroke-linecap="round"/>
+  <text x="64" y="119" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" letter-spacing="1.5">RALLY</text>
+</svg>
