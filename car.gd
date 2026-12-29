@@ -180,7 +180,7 @@ func _physics_process(delta: float) -> void:
 		if front and absf(steer) > 0.001:
 			angle = atan(2.6 / (2.6 / tan(steer) - w.pos.x))
 		var origin: Vector3 = global_transform * w.pos
-		var query := PhysicsRayQueryParameters3D.create(origin, origin - b.y * (REST + RADIUS))
+		var query := PhysicsRayQueryParameters3D.create(origin, origin - b.y * (REST + RADIUS + 0.32))
 		query.exclude = [get_rid()]
 		var hit := space.intersect_ray(query)
 		var length := REST
