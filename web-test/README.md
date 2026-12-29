@@ -1,12 +1,12 @@
 # Rally Drive Mobile — Web Test
 
-Protótipo jogável no navegador para testar apresentação 3D, seleção de ambientes, veículos, bots e controles.
+Protótipo jogável no navegador para testar apresentação 3D, seleção de ambientes, veículos, bots e controles. O endereço usa um proxy CDN de HTML estático.
 
 ## Abrir
 
-Depois que o workflow **Deploy Web Preview** terminar com sucesso, abra:
+Abra a prévia web pública neste endereço:
 
-https://miguelmt00.github.io/Rally-Drive-Mobile/
+https://raw.githack.com/miguelmt00/Rally-Drive-Mobile/fix/visual-e-mapas/web-test/index.html
 
 ## Controles
 
