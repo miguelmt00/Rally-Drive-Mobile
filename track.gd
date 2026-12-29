@@ -200,7 +200,7 @@ func grid_transform(slot: int) -> Transform3D:
 	var lane := -2.15 if slot % 2 == 0 else 2.15
 	var row := int(slot / 2)
 	var transform := path_transform(0, lane)
-	transform.origin -= transform.basis.z * (float(row) * 5.5)
+	transform.origin += transform.basis.z * (float(row) * 5.5)
 	return transform
 
 func _ready() -> void:
@@ -304,10 +304,6 @@ func _build_road() -> void:
 	var path: Array[Vector3] = [apron_start]
 	path.append_array(points)
 	var road_tools: Dictionary = {}
-	for surface in SURFACE_COLORS.keys():
-		var tool := SurfaceTool.new()
-		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		road_tools[surface] = tool
 	var shoulder_tool := SurfaceTool.new()
 	shoulder_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var distance_along := -32.0
@@ -329,7 +325,11 @@ func _build_road() -> void:
 		var surface := surfaces[source_index]
 		if i == 0:
 			surface = surfaces[0]
-		var tool: SurfaceTool = road_tools.get(surface, road_tools["terra"])
+		if not road_tools.has(surface):
+			var new_tool := SurfaceTool.new()
+			new_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+			road_tools[surface] = new_tool
+		var tool: SurfaceTool = road_tools[surface]
 		_add_quad(tool, left_a, right_edge_a, left_b, right_edge_b, distance_along)
 		var outer := ha + 1.35
 		_add_quad(shoulder_tool,
