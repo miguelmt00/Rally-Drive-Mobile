@@ -243,7 +243,7 @@ func _apply_vehicle_lights() -> void:
 	if car:
 		car.set_headlights(night)
 	for bot in bots:
-		bot.car.set_headlights(night)
+		bot.car.set_headlights(false)
 
 func _position() -> int:
 	var pos := 1
