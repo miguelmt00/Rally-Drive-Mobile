@@ -2,7 +2,7 @@ extends Node3D
 ## Menu, corrida, câmera, HUD, toque e recordes.
 
 const CARS := [
-	{"name": "Hatch Moderno", "model": 0, "drive": "AWD", "torque": 285.0, "mass": 1230.0, "stiff": 19.0, "color": Color(0.03,0.22,0.8)},
+	{"name": "Hatch Moderno", "model": 0, "drive": "AWD", "torque": 285.0, "mass": 1230.0, "stiff": 19.0, "color": Color.WHITE},
 	{"name": "Clássico Grupo B", "model": 1, "drive": "AWD", "torque": 320.0, "mass": 1100.0, "stiff": 16.0, "color": Color(0.9,0.89,0.84)},
 	{"name": "Sedan Rally", "model": 2, "drive": "RWD", "torque": 300.0, "mass": 1300.0, "stiff": 18.0, "color": Color(0.02,0.14,0.65)}]
 const SAVE := "user://recordes.cfg"

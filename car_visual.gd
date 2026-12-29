@@ -120,6 +120,29 @@ func interior(dash_z: float) -> void:
 		disc(0.022, 0.8, Vector3(x * 0.98, 0.72, 0.32), steel, Vector3(PI / 2, 0, 0))
 	disc(0.022, 1.04, Vector3(0, 0.72, 0.72), steel, Vector3(0, 0, PI / 2))
 
+## Carroceria do hatch vem de models/hatch.glb (gerado por tools/hatch.py).
+func _hatch(paint: StandardMaterial3D) -> void:
+	var scene: Node3D = load("res://models/hatch.glb").instantiate()
+	add_child(scene)
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = node.mesh
+		for i in mesh.get_surface_count():
+			if mesh.surface_get_material(i).resource_name == "paint":
+				node.set_surface_override_material(i, paint)
+	interior(-0.62)
+	for s in [-1.0, 1.0]:
+		var number := Label3D.new()
+		number.text = "23"
+		number.font_size = 96
+		number.pixel_size = 0.0033
+		number.modulate = Color(0.03, 0.03, 0.05)
+		number.outline_size = 0
+		number.position = Vector3(s * 0.815, 0.01, -0.16)
+		number.rotation.y = s * PI / 2
+		add_child(number)
+
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
 	var n := (b - a).cross(c - a)
 	if n.dot(out) > 0.0: # Godot: face da frente em sentido horário
@@ -174,6 +197,9 @@ func build(model: int, paint: Material) -> void:
 	var white := mat(Color(0.92, 0.92, 0.9), 0.3, 0.3)
 	var lamp := mat(Color(1, 0.97, 0.85), 0.5, 0.05, true)
 	var red := mat(Color(0.75, 0.03, 0.02), 0.2, 0.4, true)
+	if model == 0:
+		_hatch(paint as StandardMaterial3D)
+		return
 	loft(model, paint)
 	var cab := _poly(CABIN[model])
 	prism(cab, -0.73, 0.73, glass, 0.3, 0.28)
