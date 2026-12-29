@@ -40,6 +40,7 @@ var _last_vel := Vector3.ZERO
 var _wheels: Array = []
 var _paint := StandardMaterial3D.new()
 var _color := Color.RED
+var _headlights: Array[SpotLight3D] = []
 
 func setup(cfg: Dictionary) -> void:
 	drive = cfg.drive
@@ -59,6 +60,20 @@ func setup(cfg: Dictionary) -> void:
 	shape.shape = box
 	shape.position.y = 0.15
 	add_child(shape)
+	# Faróis direcionais para as etapas noturnas; sombras desativadas para poupar GPU mobile.
+	for x in [-0.5, 0.5]:
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(x, 0.27, -1.78)
+		beam.target_position = Vector3(-x * 0.15, -0.12, -38.0)
+		beam.spot_range = 58.0
+		beam.spot_angle = 38.0
+		beam.spot_angle_attenuation = 0.9
+		beam.light_color = Color(1.0, 0.91, 0.72)
+		beam.light_energy = 16.0
+		beam.shadow_enabled = false
+		beam.visible = false
+		add_child(beam)
+		_headlights.append(beam)
 	var visual := CarVisual.new()
 	visual.name = "Visual"
 	add_child(visual)
@@ -120,6 +135,10 @@ func setup(cfg: Dictionary) -> void:
 			add_child(pivot)
 			visual.wheel(pivot, spin, signf(x), model)
 			_wheels.append({"pos": Vector3(x, 0, z), "front": z < 0, "node": pivot, "spin": spin, "comp": 0.0, "last": Vector3.ZERO, "omega": 0.0, "sx": 0.0})
+
+func set_headlights(enabled: bool) -> void:
+	for beam in _headlights:
+		beam.visible = enabled
 
 func speed_kmh() -> float:
 	return linear_velocity.length() * 3.6
