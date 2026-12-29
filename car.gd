@@ -255,7 +255,7 @@ func _physics_process(delta: float) -> void:
 		apply_torque(b.y * (wanted - angular_velocity.dot(b.y)) * mass * 0.8)
 	slip = clampf((side_speed - 1.5) / 6.0, 0.0, 1.0)
 	_dust.emitting = grounded and surface != "asfalto" and speed_kmh() > 15.0
-	_dust_mat.albedo_color = Color(Track.COLORS[surface].lightened(0.2), 0.45)
+	_dust_mat.albedo_color = Color(Track.SURFACE_COLORS[surface].lightened(0.2), 0.45)
 	_stones.emitting = grounded and throttle > 0.6 and speed_kmh() > 10.0 and surface in ["cascalho", "terra"]
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.45)
 	if grounded: # sustentação negativa do aerofólio
