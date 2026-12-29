@@ -39,6 +39,9 @@ jobs:
       - name: Import project resources
         run: godot --headless --editor --path . --quit
 
+      - name: Run gameplay resource smoke tests
+        run: timeout 120s godot --headless --path . --script tests/smoke_test.gd
+
       - name: Run project smoke test
         run: timeout 60s godot --headless --path . --quit-after 180
 
