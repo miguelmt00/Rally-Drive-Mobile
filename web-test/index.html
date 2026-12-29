@@ -242,7 +242,7 @@ function buildWorld(){
 function updatePhysics(dt){
  if(!state.playing||!player)return;
  const acc=state.gas&&!state.brake?30:0,braking=state.brake?46:0;
- state.speed+=acc*dt;state.speed-=braking*dt;if(state.hand)state.speed=Math.max(0,state.speed-25*dt);state.speed-=state.speed*(state.speed>0?(state.hand?.65:.22):1.2)*dt;state.speed=clamp(state.speed,0,58);
+ state.speed+=acc*dt;state.speed-=braking*dt;if(state.hand)state.speed=Math.max(0,state.speed-25*dt);state.speed-=state.speed*(state.speed>0?(state.hand?0.65:0.22):1.2)*dt;state.speed=clamp(state.speed,0,58);
  const steer=(state.left?-1:0)+(state.right?1:0);state.steer=THREE.MathUtils.damp(state.steer,steer,5,dt);
  const turnFactor=clamp(state.speed/13,.15,1.2);state.yaw+=state.steer*1.24*turnFactor*(state.hand?1.35:1)*dt;
  const forward=new THREE.Vector3(-Math.sin(state.yaw),0,-Math.cos(state.yaw));
