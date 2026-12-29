@@ -155,7 +155,7 @@ func _menu() -> void:
 	var box := _panel("RALLY DRIVE  •  " + str(map_info["name"]) + "  •  " + stage_label)
 	_button(box, "MAPAS E ETAPAS  —  " + str(map_info["name"]), _map_menu)
 	for i in CARS.size():
-		var best: float = records.get_value("tempo", "%d_%d" % [stage_seed, i], 0.0)
+		var best: float = records.get_value("tempo", "%s_%d_%d" % [selected_map, stage_seed, i], 0.0)
 		var label: String = CARS[i].name + ("  •  recorde " + _fmt(best) if best > 0 else "")
 		_button(box, label, _start.bind(i))
 	_button(box, "Acelerador automático: " + ("SIM" if auto_gas else "NÃO"),
