@@ -24,6 +24,10 @@ var cam_mode := 0
 var stage_seed := 0
 var sound := EngineAudio.new()
 var spoken := -1
+var manual := false
+var assists := 1
+var show_telemetry := false
+const ASSISTS := ["Nenhuma", "ABS + tração", "Todas"]
 var bots: Array[RallyBot] = []
 var bot_count := 3
 var difficulty := 1
@@ -32,7 +36,7 @@ const NAMES := ["Bia", "Caio", "Duda", "Enzo", "Lara", "Theo", "Nina"]
 
 func _ready() -> void:
 	records.load(SAVE)
-	for a in [["gas", KEY_UP], ["brake", KEY_DOWN], ["left", KEY_LEFT], ["right", KEY_RIGHT], ["hand", KEY_SPACE]]:
+	for a in [["gas", KEY_UP], ["brake", KEY_DOWN], ["left", KEY_LEFT], ["right", KEY_RIGHT], ["hand", KEY_SPACE], ["up", KEY_E], ["down", KEY_Q]]:
 		InputMap.add_action(a[0])
 		var e := InputEventKey.new()
 		e.keycode = a[1]
@@ -110,6 +114,9 @@ func _menu() -> void:
 		_button(box, label, _start.bind(i))
 	_button(box, "Acelerador automático: " + ("SIM" if auto_gas else "NÃO"),
 		func(): auto_gas = not auto_gas; _menu())
+	_button(box, "Câmbio: " + ("manual" if manual else "automático"), func(): manual = not manual; _menu())
+	_button(box, "Assistências: " + ASSISTS[assists], func(): assists = (assists + 1) % 3; _menu())
+	_button(box, "Telemetria: " + ("SIM" if show_telemetry else "NÃO"), func(): show_telemetry = not show_telemetry; _menu())
 	_button(box, "Bots: %d" % bot_count, func(): bot_count = (bot_count + 1) % 8; _menu())
 	_button(box, "Dificuldade: " + LEVELS[difficulty][0], func(): difficulty = (difficulty + 1) % 4; _menu())
 	_button(box, "Nova etapa aleatória", func(): stage_seed = randi_range(1, 9999); _build_track(); _menu())
@@ -126,6 +133,10 @@ func _start(i: int) -> void:
 		car.queue_free()
 	car = RallyCar.new()
 	car.setup(CARS[i])
+	car.manual = manual
+	car.abs_on = assists > 0
+	car.tcs = assists > 0
+	car.esp = assists > 1
 	add_child(car)
 	_place(0)
 	progress = 0
@@ -143,6 +154,9 @@ func _start(i: int) -> void:
 	_touch("▶", "right", Vector2(210, s.y - 190))
 	_touch("FREIO", "brake", Vector2(s.x - 360, s.y - 190))
 	_touch("ACEL", "gas", Vector2(s.x - 180, s.y - 190))
+	if manual:
+		_touch("−", "down", Vector2(30, s.y - 370))
+		_touch("+", "up", Vector2(210, s.y - 370))
 	_touch("MÃO", "hand", Vector2(s.x - 180, s.y - 370))
 	_small("Câmera", Vector2(s.x - 170, 16), func(): cam_mode = (cam_mode + 1) % 5)
 	_small("Repor +5s", Vector2(s.x - 340, 16), func(): _place(progress); time += 5.0)
@@ -234,6 +248,10 @@ func _physics_process(delta: float) -> void:
 	countdown -= delta
 	car.frozen_controls = countdown > 0
 	car.steer_input = Input.get_axis("left", "right")
+	if manual and Input.is_action_just_pressed("up"):
+		car.shift(1)
+	if manual and Input.is_action_just_pressed("down"):
+		car.shift(-1)
 	car.brake_input = Input.get_action_strength("brake")
 	car.throttle = 0.0 if car.brake_input > 0 else (1.0 if auto_gas else Input.get_action_strength("gas"))
 	car.handbrake = Input.is_action_pressed("hand") or countdown > 0
@@ -265,6 +283,8 @@ func _physics_process(delta: float) -> void:
 	hud.text = "%s\n%d km/h   %dª marcha   %d rpm\nDano %d%%   Piso: %s" % [
 		_fmt(time), int(car.speed_kmh()), car.gear, int(car.rpm), int(car.damage * 100), car.surface]
 	hud.text += "\nPosição %d/%d" % [_position(), bots.size() + 1]
+	if show_telemetry:
+		hud.text += "\n" + car.telemetry
 	if car.global_position.y < track.points[progress].y - 6.0:
 		_place(progress)
 		time += 5.0
