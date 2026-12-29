@@ -12,6 +12,7 @@ const RADIUS := 0.34
 const REST := 0.55
 
 var drive := "AWD"
+var stiffness := 18.0
 var torque := 300.0
 var throttle := 0.0
 var brake_input := 0.0
@@ -50,13 +51,12 @@ func setup(cfg: Dictionary) -> void:
 	shape.shape = box
 	shape.position.y = 0.15
 	add_child(shape)
-	_box(Vector3(1.75, 0.5, 3.9), Vector3(0, 0.1, 0), _paint)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.08, 0.1, 0.14)
-	glass.metallic = 0.8
-	_box(Vector3(1.5, 0.45, 1.7), Vector3(0, 0.55, 0.25), glass)
-	_box(Vector3(1.55, 0.08, 1.5), Vector3(0, 0.8, 0.3), _paint)
-	_box(Vector3(1.7, 0.08, 0.35), Vector3(0, 0.65, 1.85), _paint)
+	var visual := CarVisual.new()
+	visual.name = "Visual"
+	add_child(visual)
+	var model: int = cfg.model
+	stiffness = cfg.stiff
+	visual.build(model, _paint)
 	_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -104,36 +104,14 @@ func setup(cfg: Dictionary) -> void:
 	_stones.initial_velocity_max = 7.0
 	_stones.emitting = false
 	add_child(_stones)
-	var tyre := CylinderMesh.new()
-	tyre.top_radius = RADIUS
-	tyre.bottom_radius = RADIUS
-	tyre.height = 0.28
-	var rubber := StandardMaterial3D.new()
-	rubber.albedo_color = Color(0.05, 0.05, 0.05)
-	tyre.material = rubber
 	for z in [-1.3, 1.3]:
 		for x in [-0.85, 0.85]:
 			var pivot := Node3D.new()
-			var mesh := MeshInstance3D.new()
-			mesh.mesh = tyre
-			mesh.rotation.z = PI / 2
 			var spin := Node3D.new()
-			spin.add_child(mesh)
-			var spoke := _box(Vector3(0.3, 0.45, 0.07), Vector3.ZERO, glass)
-			spoke.reparent(spin, false)
 			pivot.add_child(spin)
 			add_child(pivot)
+			visual.wheel(pivot, spin, signf(x), model)
 			_wheels.append({"pos": Vector3(x, 0, z), "front": z < 0, "node": pivot, "spin": spin, "comp": 0.0, "last": Vector3.ZERO})
-
-func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	b.material = mat
-	m.mesh = b
-	m.position = pos
-	add_child(m)
-	return m
 
 func speed_kmh() -> float:
 	return linear_velocity.length() * 3.6
@@ -178,7 +156,7 @@ func _physics_process(delta: float) -> void:
 			var arm := point - global_position
 			var vel := linear_velocity + angular_velocity.cross(point - com)
 			comp = REST - length
-			var spring := comp * mass * 18.0 - vel.dot(b.y) * mass * 2.2
+			var spring := comp * mass * stiffness - vel.dot(b.y) * mass * 2.2
 			spring += (comp - _wheels[k ^ 1].comp) * mass * 7.0 # barra estabilizadora
 			spring += maxf(0.12 - length, 0.0) * mass * 80.0 # batente nas aterrissagens
 			var load := clampf(spring, 0.0, mass * 30.0)

@@ -1,0 +1,192 @@
+class_name CarVisual
+extends Node3D
+## Só aparência (frente em -Z). A colisão e a física ficam em car.gd.
+
+static var _cache := {}
+# Perfis laterais (z, y): [frente até traseira], [cabine]
+const BODY := [
+	[[-1.93,-0.15],[-1.85,0.1],[-1.5,0.2],[-0.8,0.31],[1.7,0.35],[1.9,0.16]],
+	[[-1.92,-0.2],[-1.9,0.13],[-0.85,0.24],[1.2,0.28],[1.92,0.3]],
+	[[-1.92,-0.15],[-1.82,0.1],[-0.75,0.28],[1.3,0.35],[1.95,0.31]]]
+const CABIN := [
+	[[-0.85,0.3],[-0.1,0.76],[1.2,0.74],[1.8,0.34]],
+	[[-0.75,0.23],[-0.3,0.74],[0.75,0.74],[1.4,0.28]],
+	[[-0.8,0.27],[-0.05,0.74],[0.8,0.74],[1.45,0.34]]]
+
+static func mat(c: Color, metal := 0.2, rough := 0.5, glow := false) -> StandardMaterial3D:
+	var key := [c, metal, rough, glow]
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.metallic = metal
+		m.roughness = rough
+		m.emission_enabled = glow
+		m.emission = c * 0.6
+		_cache[key] = m
+	return _cache[key]
+
+func part(mesh: Mesh, pos: Vector3, material: Material, rot := Vector3.ZERO, parent: Node3D = null) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = material
+	m.position = pos
+	m.rotation = rot
+	(parent if parent else self).add_child(m)
+	return m
+
+func box(s: Vector3, p: Vector3, m: Material, r := Vector3.ZERO, parent: Node3D = null) -> void:
+	var b := BoxMesh.new()
+	b.size = s
+	part(b, p, m, r, parent).visibility_range_end = 120.0
+
+func disc(radius: float, h: float, p: Vector3, m: Material, r := Vector3.ZERO, parent: Node3D = null) -> void:
+	var c := CylinderMesh.new()
+	c.top_radius = radius
+	c.bottom_radius = radius
+	c.height = h
+	c.radial_segments = 14
+	part(c, p, m, r, parent).visibility_range_end = 80.0
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	if n.dot(out) > 0.0: # Godot: face da frente em sentido horário
+		var t := b
+		b = c
+		c = t
+		n = -n
+	st.set_normal(-n.normalized())
+	for v in [a, b, c]:
+		st.add_vertex(v)
+
+## Extruda um perfil lateral entre x0 e x1; taper estreita o que fica acima de y0.
+func prism(pts: PackedVector2Array, x0: float, x1: float, m: Material, taper := 0.0, y0 := 0.0) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v := func(p: Vector2, side: int) -> Vector3:
+		var shift := taper * maxf(p.y - y0, 0.0)
+		return Vector3(x1 - shift if side > 0 else x0 + shift, p.y, p.x)
+	var ids := Geometry2D.triangulate_polygon(pts)
+	for i in range(0, ids.size(), 3):
+		for side in [-1, 1]:
+			_tri(st, v.call(pts[ids[i]], side), v.call(pts[ids[i + 1]], side), v.call(pts[ids[i + 2]], side), Vector3(side, 0, 0))
+	var cw := Geometry2D.is_polygon_clockwise(pts)
+	for i in pts.size():
+		var a := pts[i]
+		var b := pts[(i + 1) % pts.size()]
+		var e := (b - a).orthogonal() * (-1.0 if cw else 1.0)
+		var out := Vector3(0, e.y, e.x)
+		_tri(st, v.call(a, -1), v.call(b, -1), v.call(b, 1), out)
+		_tri(st, v.call(a, -1), v.call(b, 1), v.call(a, 1), out)
+	part(st.commit(), Vector3.ZERO, m)
+
+func _poly(list: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in list:
+		out.append(Vector2(p[0], p[1]))
+	return out
+
+func _arc(zc: float, r: float, from: float, to: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in 9:
+		var a := lerpf(from, to, i / 8.0)
+		out.append(Vector2(zc + cos(a) * r, -0.41 + sin(a) * r))
+	return out
+
+func build(model: int, paint: Material) -> void:
+	var black := mat(Color(0.04, 0.04, 0.045), 0.0, 0.7)
+	var carbon := mat(Color(0.1, 0.1, 0.12), 0.6, 0.35)
+	var glass := mat(Color(0.05, 0.08, 0.12), 0.9, 0.08)
+	var white := mat(Color(0.92, 0.92, 0.9), 0.3, 0.3)
+	var lamp := mat(Color(1, 0.97, 0.85), 0.5, 0.05, true)
+	var red := mat(Color(0.75, 0.03, 0.02), 0.2, 0.4, true)
+	var body := _poly(BODY[model])
+	body.append(Vector2(body[-1].x, -0.35))
+	body.append_array(_arc(1.3, 0.45, 0.0, PI))
+	body.append_array(_arc(-1.3, 0.45, 0.0, PI))
+	body.append(Vector2(-1.9, -0.38))
+	prism(body, -0.8, 0.8, paint, 0.12, 0.1)
+	var cab := _poly(CABIN[model])
+	prism(cab, -0.73, 0.73, glass, 0.3, 0.28)
+	var f := cab[1]
+	var r := cab[2]
+	prism(PackedVector2Array([f, r, r + Vector2(-0.04, 0.05), f + Vector2(0.06, 0.05)]), -0.6, 0.6, paint)
+	var hood_y: float = BODY[model][2][1] + 0.02
+	for s in [-1.0, 1.0]:
+		for z in [-1.3, 1.3]: # para-lamas alargados e mud flaps
+			var flare := _arc(z, 0.57, 0.0, PI)
+			flare.append_array(_arc(z, 0.46, PI, 0.0))
+			prism(flare, minf(s * 0.72, s * 1.0), maxf(s * 0.72, s * 1.0), paint)
+			box(Vector3(0.28, 0.32, 0.04), Vector3(s * 0.86, -0.5, z + 0.5), red)
+		for z in [f.x + 0.45, 0.45, r.x]: # colunas
+			box(Vector3(0.05, 0.46, 0.07), Vector3(s * 0.66, 0.52, z), black, Vector3(0, 0, s * 0.29))
+		box(Vector3(0.07, 0.1, 1.6), Vector3(s * 0.8, -0.4, 0), carbon) # saia
+		box(Vector3(0.2, 0.11, 0.14), Vector3(s * 0.86, 0.35, -0.55), black) # retrovisor
+		box(Vector3(0.02, 0.03, 0.16), Vector3(s * 0.81, 0.17, 0.25), black) # maçaneta
+		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.805, -0.07, -0.55), black) # porta
+		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.805, -0.07, 0.55), black)
+		box(Vector3(0.34, 0.13, 0.05), Vector3(s * 0.55, 0.0, -1.91), lamp) # farol
+		box(Vector3(0.3, 0.14, 0.05), Vector3(s * 0.58, 0.12, BODY[model][-1][0]), red) # lanterna
+		box(Vector3(0.28, 0.03, 0.4), Vector3(s * 0.35, hood_y, -1.15), black) # entradas do capô
+		# grafismos originais
+		var stripes: Array = [[white, -0.55, 0.25], [carbon, 0.0, 0.3], [white, 0.5, 0.15]] if model != 1 else []
+		for q in stripes:
+			var z: float = q[1]
+			var w: float = q[2]
+			prism(_poly([[z - 0.3, -0.34], [z - 0.3 + w, -0.34], [z + 0.3 + w, 0.27], [z + 0.3, 0.27]]), s * 0.806 - 0.003, s * 0.806 + 0.003, q[0])
+		if model == 1:
+			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.808, 0.12, 0.2), mat(Color(1, 0.75, 0.02)))
+			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.808, 0.02, 0.1), red)
+			box(Vector3(0.02, 0.26, 0.28), Vector3(s * 0.81, -0.18, 0.72), black) # tomada lateral
+		elif model == 2:
+			box(Vector3(0.012, 0.035, 1.4), Vector3(s * 0.812, -0.08, 0.1), mat(Color(0.75, 1, 0.1)), Vector3(-0.3, 0, 0))
+		var number := Label3D.new()
+		number.text = str(7 + model * 11)
+		number.font_size = 96
+		number.pixel_size = 0.0035
+		number.outline_size = 24
+		number.position = Vector3(s * 0.825, -0.05, 0.0)
+		number.rotation.y = s * PI / 2
+		add_child(number)
+	box(Vector3(1.55, 0.2, 0.18), Vector3(0, -0.29, -1.88), black) # para-choques
+	box(Vector3(1.62, 0.07, 0.3), Vector3(0, -0.41, -1.8), carbon)
+	box(Vector3(0.7, 0.14, 0.04), Vector3(0, -0.03, -1.925), black) # grade
+	for i in 3:
+		box(Vector3(0.68, 0.012, 0.02), Vector3(0, -0.07 + i * 0.04, -1.95), carbon)
+	var lights := [-0.45, -0.15, 0.15, 0.45]
+	for x in lights:
+		disc(0.13, 0.1, Vector3(x, 0.14, -1.93), black, Vector3(PI / 2, 0, 0))
+		disc(0.105, 0.02, Vector3(x, 0.14, -1.99), lamp, Vector3(PI / 2, 0, 0))
+	if model == 1:
+		for x in [-0.62, 0.62]:
+			disc(0.11, 0.08, Vector3(x, -0.15, -1.98), lamp, Vector3(PI / 2, 0, 0))
+	var tail: float = BODY[model][-1][0]
+	box(Vector3(1.5, 0.22, 0.14), Vector3(0, -0.27, tail), black) # difusor
+	for x in [-0.45, -0.15, 0.15, 0.45]:
+		box(Vector3(0.03, 0.13, 0.24), Vector3(x, -0.38, tail), carbon)
+	disc(0.07, 0.24, Vector3(0.55, -0.31, tail + 0.05), mat(Color(0.6, 0.6, 0.62), 0.9, 0.3), Vector3(PI / 2, 0, 0))
+	if model != 1:
+		box(Vector3(0.36, 0.1, 0.34), Vector3(0, 0.84, f.x + 0.28), black) # scoop no teto
+	var wing_y: float = [0.82, 0.68, 0.64][model]
+	var wing_z: float = [1.55, 1.82, 1.82][model]
+	var wing: Material = white if model == 1 else carbon
+	box(Vector3(1.6, 0.05, 0.38), Vector3(0, wing_y, wing_z), wing, Vector3(-0.12, 0, 0))
+	for x in [-0.8, 0.8]:
+		box(Vector3(0.04, 0.24, 0.44), Vector3(x, wing_y - 0.04, wing_z), wing)
+		box(Vector3(0.05, wing_y - 0.3, 0.14), Vector3(x * 0.6, (wing_y + 0.3) / 2.0, wing_z), wing)
+
+## spin gira com a roda; pivot só esterça e acompanha a suspensão.
+func wheel(pivot: Node3D, spin: Node3D, side: float, model: int) -> void:
+	var rim := mat(Color(0.9, 0.9, 0.88) if model == 1 else Color(0.16, 0.16, 0.18), 0.85, 0.3)
+	var tyre := TorusMesh.new()
+	tyre.inner_radius = 0.22
+	tyre.outer_radius = 0.34
+	tyre.rings = 20
+	tyre.ring_segments = 8
+	part(tyre, Vector3.ZERO, mat(Color(0.03, 0.03, 0.03), 0.0, 0.95), Vector3(0, 0, PI / 2), spin).scale.y = 2.1
+	var flat := Vector3(0, 0, PI / 2)
+	disc(0.18, 0.03, Vector3(-side * 0.02, 0, 0), mat(Color(0.45, 0.45, 0.47), 0.9, 0.35), flat, spin)
+	disc(0.065, 0.06, Vector3(side * 0.1, 0, 0), rim, flat, spin)
+	for i in 8:
+		var a := TAU * i / 8.0
+		box(Vector3(0.03, 0.19, 0.04), Vector3(side * 0.1, cos(a) * 0.13, sin(a) * 0.13), rim, Vector3(a, 0, 0), spin)
+	box(Vector3(0.05, 0.1, 0.14), Vector3(side * 0.04, 0.05, 0.14), mat(Color(0.8, 0.05, 0.03)), Vector3.ZERO, pivot) # pinça
