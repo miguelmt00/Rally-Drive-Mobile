@@ -47,6 +47,79 @@ func disc(radius: float, h: float, p: Vector3, m: Material, r := Vector3.ZERO, p
 	c.radial_segments = 14
 	part(c, p, m, r, parent).visibility_range_end = 80.0
 
+func _top(model: int, z: float) -> float:
+	var p: Array = BODY[model]
+	for i in p.size() - 1:
+		if z <= p[i + 1][0]:
+			return lerpf(p[i][1], p[i + 1][1], clampf((z - p[i][0]) / (p[i + 1][0] - p[i][0]), 0.0, 1.0))
+	return p[-1][1]
+
+## Carroceria contínua: seções arredondadas, para-lamas e caixas de roda integrados.
+func loft(model: int, paint: Material) -> void:
+	var rings: Array = []
+	var z0: float = BODY[model][0][0]
+	var z1: float = BODY[model][-1][0]
+	for i in 65:
+		var z := lerpf(z0, z1, i / 64.0)
+		var d := absf(absf(z) - 1.3)
+		var low := -0.4
+		if d < 0.47:
+			low = maxf(low, -0.41 + sqrt(0.47 * 0.47 - d * d))
+		var high := maxf(_top(model, z), low + 0.16)
+		var w := 0.82 - 0.14 * clampf((absf(z) - 1.6) / 0.35, 0.0, 1.0)
+		w += [0.17, 0.18, 0.16][model] * maxf(1.0 - pow(d / 0.6, 2.0), 0.0)
+		var half := [Vector2(w * 0.9, low), Vector2(w, low + 0.05), Vector2(w, high - 0.07),
+			Vector2(w * 0.95, high - 0.015), Vector2(w * 0.65, high + 0.01)]
+		var ring: Array[Vector3] = [Vector3(0, low, z)]
+		for p in half:
+			ring.append(Vector3(p.x, p.y, z))
+		ring.append(Vector3(0, high + 0.03, z))
+		for k in range(half.size() - 1, -1, -1):
+			ring.append(Vector3(-half[k].x, half[k].y, z))
+		rings.append(ring)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n: int = rings[0].size()
+	for i in rings.size() - 1:
+		for j in n:
+			var k := (j + 1) % n
+			for v in [rings[i][j], rings[i + 1][k], rings[i][k], rings[i][j], rings[i + 1][j], rings[i + 1][k]]:
+				st.add_vertex(v)
+	st.index()
+	st.generate_normals()
+	part(st.commit(), Vector3.ZERO, paint)
+	for end in [0, rings.size() - 1]: # tampas
+		var cap := SurfaceTool.new()
+		cap.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var mid := Vector3(0, (rings[end][0].y + rings[end][6].y) / 2.0, rings[end][0].z)
+		for j in n:
+			var a: Vector3 = rings[end][j]
+			var b: Vector3 = rings[end][(j + 1) % n]
+			for v in ([mid, a, b] if end == 0 else [mid, b, a]):
+				cap.add_vertex(v)
+		cap.generate_normals()
+		part(cap.commit(), Vector3.ZERO, paint)
+
+func interior(dash_z: float) -> void:
+	var cloth := mat(Color(0.07, 0.07, 0.08), 0.0, 0.9)
+	var steel := mat(Color(0.6, 0.62, 0.65), 0.8, 0.35)
+	for x in [-0.34, 0.34]: # bancos concha
+		box(Vector3(0.38, 0.4, 0.1), Vector3(x, 0.48, 0.55), cloth, Vector3(-0.18, 0, 0))
+		box(Vector3(0.18, 0.13, 0.08), Vector3(x, 0.71, 0.6), cloth)
+		box(Vector3(0.05, 0.28, 0.012), Vector3(x, 0.52, 0.485), mat(Color(0.8, 0.05, 0.03)), Vector3(-0.18, 0, 0))
+	box(Vector3(1.2, 0.1, 0.25), Vector3(0, 0.37, dash_z), cloth) # painel
+	for x in [-0.42, -0.27]:
+		disc(0.05, 0.01, Vector3(x, 0.43, dash_z + 0.12), mat(Color(0.3, 0.8, 1.0), 0.0, 0.3, true), Vector3(PI / 2, 0, 0))
+	box(Vector3(0.14, 0.1, 0.5), Vector3(0, 0.37, 0.25), mat(Color(0.12, 0.12, 0.14), 0.6, 0.35))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.11
+	ring.outer_radius = 0.14
+	part(ring, Vector3(-0.34, 0.45, dash_z + 0.22), cloth, Vector3(PI / 2 - 0.3, 0, 0))
+	for x in [-0.52, 0.52]: # gaiola
+		disc(0.022, 0.42, Vector3(x, 0.52, 0.72), steel)
+		disc(0.022, 0.8, Vector3(x * 0.98, 0.72, 0.32), steel, Vector3(PI / 2, 0, 0))
+	disc(0.022, 1.04, Vector3(0, 0.72, 0.72), steel, Vector3(0, 0, PI / 2))
+
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
 	var n := (b - a).cross(c - a)
 	if n.dot(out) > 0.0: # Godot: face da frente em sentido horário
@@ -95,35 +168,30 @@ func _arc(zc: float, r: float, from: float, to: float) -> PackedVector2Array:
 func build(model: int, paint: Material) -> void:
 	var black := mat(Color(0.04, 0.04, 0.045), 0.0, 0.7)
 	var carbon := mat(Color(0.1, 0.1, 0.12), 0.6, 0.35)
-	var glass := mat(Color(0.05, 0.08, 0.12), 0.9, 0.08)
+	var glass := mat(Color(0.05, 0.08, 0.12, 0.4), 0.6, 0.08)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	(paint as StandardMaterial3D).clearcoat_enabled = true
 	var white := mat(Color(0.92, 0.92, 0.9), 0.3, 0.3)
 	var lamp := mat(Color(1, 0.97, 0.85), 0.5, 0.05, true)
 	var red := mat(Color(0.75, 0.03, 0.02), 0.2, 0.4, true)
-	var body := _poly(BODY[model])
-	body.append(Vector2(body[-1].x, -0.35))
-	body.append_array(_arc(1.3, 0.45, 0.0, PI))
-	body.append_array(_arc(-1.3, 0.45, 0.0, PI))
-	body.append(Vector2(-1.9, -0.38))
-	prism(body, -0.8, 0.8, paint, 0.12, 0.1)
+	loft(model, paint)
 	var cab := _poly(CABIN[model])
 	prism(cab, -0.73, 0.73, glass, 0.3, 0.28)
 	var f := cab[1]
+	interior(cab[0].x + 0.22)
 	var r := cab[2]
 	prism(PackedVector2Array([f, r, r + Vector2(-0.04, 0.05), f + Vector2(0.06, 0.05)]), -0.6, 0.6, paint)
 	var hood_y: float = BODY[model][2][1] + 0.02
 	for s in [-1.0, 1.0]:
-		for z in [-1.3, 1.3]: # para-lamas alargados e mud flaps
-			var flare := _arc(z, 0.57, 0.0, PI)
-			flare.append_array(_arc(z, 0.46, PI, 0.0))
-			prism(flare, minf(s * 0.72, s * 1.0), maxf(s * 0.72, s * 1.0), paint)
+		for z in [-1.3, 1.3]:
 			box(Vector3(0.28, 0.32, 0.04), Vector3(s * 0.86, -0.5, z + 0.5), red)
 		for z in [f.x + 0.45, 0.45, r.x]: # colunas
 			box(Vector3(0.05, 0.46, 0.07), Vector3(s * 0.66, 0.52, z), black, Vector3(0, 0, s * 0.29))
 		box(Vector3(0.07, 0.1, 1.6), Vector3(s * 0.8, -0.4, 0), carbon) # saia
 		box(Vector3(0.2, 0.11, 0.14), Vector3(s * 0.86, 0.35, -0.55), black) # retrovisor
-		box(Vector3(0.02, 0.03, 0.16), Vector3(s * 0.81, 0.17, 0.25), black) # maçaneta
-		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.805, -0.07, -0.55), black) # porta
-		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.805, -0.07, 0.55), black)
+		box(Vector3(0.02, 0.03, 0.16), Vector3(s * 0.828, 0.17, 0.25), black) # maçaneta
+		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.823, -0.07, -0.55), black) # porta
+		box(Vector3(0.01, 0.62, 0.015), Vector3(s * 0.823, -0.07, 0.55), black)
 		box(Vector3(0.34, 0.13, 0.05), Vector3(s * 0.55, 0.0, -1.91), lamp) # farol
 		box(Vector3(0.3, 0.14, 0.05), Vector3(s * 0.58, 0.12, BODY[model][-1][0]), red) # lanterna
 		box(Vector3(0.28, 0.03, 0.4), Vector3(s * 0.35, hood_y, -1.15), black) # entradas do capô
@@ -132,19 +200,19 @@ func build(model: int, paint: Material) -> void:
 		for q in stripes:
 			var z: float = q[1]
 			var w: float = q[2]
-			prism(_poly([[z - 0.3, -0.34], [z - 0.3 + w, -0.34], [z + 0.3 + w, 0.27], [z + 0.3, 0.27]]), s * 0.806 - 0.003, s * 0.806 + 0.003, q[0])
+			prism(_poly([[z - 0.3, -0.34], [z - 0.3 + w, -0.34], [z + 0.3 + w, 0.27], [z + 0.3, 0.27]]), s * 0.824 - 0.003, s * 0.824 + 0.003, q[0])
 		if model == 1:
-			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.808, 0.12, 0.2), mat(Color(1, 0.75, 0.02)))
-			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.808, 0.02, 0.1), red)
-			box(Vector3(0.02, 0.26, 0.28), Vector3(s * 0.81, -0.18, 0.72), black) # tomada lateral
+			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.826, 0.12, 0.2), mat(Color(1, 0.75, 0.02)))
+			box(Vector3(0.01, 0.09, 2.0), Vector3(s * 0.826, 0.02, 0.1), red)
+			box(Vector3(0.02, 0.26, 0.28), Vector3(s * 0.828, -0.18, 0.72), black) # tomada lateral
 		elif model == 2:
-			box(Vector3(0.012, 0.035, 1.4), Vector3(s * 0.812, -0.08, 0.1), mat(Color(0.75, 1, 0.1)), Vector3(-0.3, 0, 0))
+			box(Vector3(0.012, 0.035, 1.4), Vector3(s * 0.828, -0.08, 0.1), mat(Color(0.75, 1, 0.1)), Vector3(-0.3, 0, 0))
 		var number := Label3D.new()
 		number.text = str(7 + model * 11)
 		number.font_size = 96
 		number.pixel_size = 0.0035
 		number.outline_size = 24
-		number.position = Vector3(s * 0.825, -0.05, 0.0)
+		number.position = Vector3(s * 0.842, -0.05, 0.0)
 		number.rotation.y = s * PI / 2
 		add_child(number)
 	box(Vector3(1.55, 0.2, 0.18), Vector3(0, -0.29, -1.88), black) # para-choques

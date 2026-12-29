@@ -144,7 +144,7 @@ func _start(i: int) -> void:
 	_touch("FREIO", "brake", Vector2(s.x - 360, s.y - 190))
 	_touch("ACEL", "gas", Vector2(s.x - 180, s.y - 190))
 	_touch("MÃO", "hand", Vector2(s.x - 180, s.y - 370))
-	_small("Câmera", Vector2(s.x - 170, 16), func(): cam_mode = (cam_mode + 1) % 4)
+	_small("Câmera", Vector2(s.x - 170, 16), func(): cam_mode = (cam_mode + 1) % 5)
 	_small("Repor +5s", Vector2(s.x - 340, 16), func(): _place(progress); time += 5.0)
 	_small("Menu", Vector2(s.x - 510, 16), _menu)
 
@@ -305,14 +305,15 @@ func _process(delta: float) -> void:
 	if not car:
 		return
 	var b := car.global_transform.basis
-	if cam_mode >= 2: # capô e para-choque
-		var eye := Vector3(0, 1.05, -0.7) if cam_mode == 2 else Vector3(0, 0.3, -2.1)
+	if cam_mode >= 2: # capô, para-choque e interna
+		var eye: Vector3 = [Vector3(0, 1.05, -0.7), Vector3(0, 0.3, -2.1), Vector3(-0.34, 0.62, 0.3)][cam_mode - 2]
 		camera.global_transform = Transform3D(b.orthonormalized(), car.global_transform * eye)
 	else:
 		var back := Vector3(b.z.x, 0, b.z.z).normalized()
 		var target := car.global_position + back * (4.5 if cam_mode == 1 else 7.5) + Vector3(0, 2.0 if cam_mode == 1 else 3.2, 0)
 		camera.global_position = camera.global_position.lerp(target, minf(delta * 6.0, 1.0))
 		camera.look_at(car.global_position + Vector3(0, 0.8, 0))
+	camera.near = 0.05
 	camera.fov = 70.0 + minf(car.speed_kmh() * 0.08, 14.0)
 
 func _fmt(t: float) -> String:

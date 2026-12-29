@@ -189,7 +189,7 @@ func _physics_process(delta: float) -> void:
 				_marks.set_instance_transform(_mark_next, Transform3D(Basis.looking_at(f, n), point + n * 0.02))
 				_mark_next = (_mark_next + 1) % 300
 		w.comp = comp
-		w.node.position = w.pos - Vector3(0, length, 0)
+		w.node.position = w.pos - Vector3(0, maxf(length, 0.3), 0) # limite só visual
 		w.node.rotation.y = -_steer if w.front else 0.0
 		if not (handbrake and not w.front):
 			w.spin.rotate_x(-fwd_speed / RADIUS * delta)
