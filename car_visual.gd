@@ -270,7 +270,7 @@ func build(model: int, paint: Material) -> void:
 
 ## spin gira com a roda; pivot só esterça e acompanha a suspensão.
 func wheel(pivot: Node3D, spin: Node3D, side: float, model: int) -> void:
-	var rim := mat(Color(0.9, 0.9, 0.88) if model == 1 else Color(0.16, 0.16, 0.18), 0.85, 0.3)
+	var rim := mat(Color(0.9, 0.9, 0.88) if model != 2 else Color(0.16, 0.16, 0.18), 0.85, 0.3)
 	var tyre := TorusMesh.new()
 	tyre.inner_radius = 0.22
 	tyre.outer_radius = 0.34
@@ -280,7 +280,7 @@ func wheel(pivot: Node3D, spin: Node3D, side: float, model: int) -> void:
 	var flat := Vector3(0, 0, PI / 2)
 	disc(0.18, 0.03, Vector3(-side * 0.02, 0, 0), mat(Color(0.45, 0.45, 0.47), 0.9, 0.35), flat, spin)
 	disc(0.065, 0.06, Vector3(side * 0.1, 0, 0), rim, flat, spin)
-	for i in 8:
-		var a := TAU * i / 8.0
+	for i in 12:
+		var a := TAU * i / 12.0
 		box(Vector3(0.03, 0.19, 0.04), Vector3(side * 0.1, cos(a) * 0.13, sin(a) * 0.13), rim, Vector3(a, 0, 0), spin)
 	box(Vector3(0.05, 0.1, 0.14), Vector3(side * 0.04, 0.05, 0.14), mat(Color(0.8, 0.05, 0.03)), Vector3.ZERO, pivot) # pinça

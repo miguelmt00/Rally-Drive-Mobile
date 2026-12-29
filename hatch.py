@@ -120,6 +120,13 @@ for x in(-.45,-.22,0,.22,.45): box('carbon',(.025,.14,.26),(x,-.36,1.93))
 cyl('metal',.075,.56,-.29,1.82,2.05); cyl('black',.055,.56,-.29,2.05,2.056)
 box('black',(.4,.09,.36),(0,.85,.12)); box('paint',(.44,.035,.4),(0,.91,.13),BLUE)
 
+for s in(-1,1):
+    for z0 in(-1.3,1.3):  # molduras pretas dos para-lamas
+        A=np.linspace(0,math.pi,17)
+        q=lambda a:[(s*x,-.41+r*math.sin(a),z0+r*math.cos(a)) for x,r in((.93,.455),(1.012,.455),(1.0,.53),(.93,.53))]
+        for a,b in zip(A,A[1:]): solid('black',q(a),q(b))
+    box('black',(.17,.14,.06),(s*.5,-.2,-1.99)); box('lamp',(.09,.05,.02),(s*.5,-.2,-2.03))
+    box('black',(.035,.13,1.6),(s*.815,-.31,0))
 def lin(c): return [v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in c]
 def glb(path):
     buf=bytearray(); views=[]; acc=[]; prims=[]; mats=[]
@@ -142,22 +149,37 @@ def glb(path):
     j+=b' '*(-len(j)%4)
     open(path,'wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(buf))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(buf),0x004E4942)+buf)
 def render(path):
-    F=[(p,t[2] if m=='paint' else MATS[m][0]) for m in MATS for t in tris[m] for p in[t[0]]]
-    for x in(-.85,.85):  # rodas só para a prévia
+    F=[(t[0],t[2] if m=='paint' else MATS[m][0],np.mean(t[1],0),MATS[m][2]) for m in MATS for t in tris[m]]
+    def quad(pts,col):
+        for tri in((0,1,2),(0,2,3)): F.append((np.array([pts[i] for i in tri]),col,None,.4))
+    for sx in(-1,1):
         for z in(-1.3,1.3):
-            for r,dx,col in((.34,.12,(.04,.04,.04)),(.21,.13,(.75,.76,.78))):
-                R=[(x+math.copysign(dx,x),-.41+r*math.cos(a),z+r*math.sin(a)) for a in np.linspace(0,math.tau,21)]
-                for a,b in zip(R,R[1:]):
-                    F.append((np.array([(R[0][0],-.41,z),a,b]),col))
-                    i=(x-math.copysign(.12,x),); F.append((np.array([a,(i[0],a[1],a[2]),b]),col))
-    W,Hh=600,330; img=Image.new('RGB',(W*2,Hh*2),(150,150,155)); d=ImageDraw.Draw(img)
-    for v,(yaw,pit) in enumerate(((90,3),(35,18),(0,5),(145,18))):
+            P=lambda dx,r,a:(sx*(.85+dx),-.41+r*math.cos(a),z+r*math.sin(a))
+            for a,b in zip(np.linspace(0,math.tau,33),np.linspace(0,math.tau,33)[1:]):
+                quad([P(.125,.34,a),P(.125,.34,b),P(-.125,.34,b),P(-.125,.34,a)],(.05,.05,.05))
+                quad([P(.125,.34,a),P(.125,.34,b),P(.13,.24,b),P(.13,.24,a)],(.07,.07,.07))
+                quad([P(.132,.24,a),P(.132,.24,b),P(.132,.21,b),P(.132,.21,a)],(.9,.9,.88))
+                quad([P(.10,.21,a),P(.10,.21,b),P(.10,0,b),P(.10,0,a)],(.16,.16,.17))
+            for i in range(12):
+                a=i*math.tau/12
+                quad([P(.14,.05,a-.45),P(.14,.22,a-.07),P(.14,.22,a+.07),P(.14,.05,a+.45)],(.9,.9,.88))
+    for s in(-1,1):  # número 23 (no jogo é um Label3D)
+        for ch,z0 in zip('23',(-.27,-.09)):
+            z0=z0 if s<0 else -z0-.32
+            for g in {'2':'abged','3':'abgcd'}[ch]:
+                y0,y1,u0,u1={'a':(.12,.15,0,.13),'b':(0,.15,.1,.13),'g':(-.015,.015,0,.13),'c':(-.15,0,.1,.13),'d':(-.15,-.12,0,.13),'e':(-.15,0,0,.03)}[g]
+                Z=lambda u:z0+(u if s<0 else .13-u)
+                quad([(s*.812,y,Z(u)) for y,u in((y0,u0),(y0,u1),(y1,u1),(y1,u0))],(.02,.02,.03))
+    W,Hh,K=600,330,3; img=Image.new('RGB',(W*2*K,Hh*2*K),(150,150,155)); d=ImageDraw.Draw(img)
+    for v,(yaw,pit) in enumerate(((90,3),(35,16),(0,5),(145,16))):
         a,e=math.radians(yaw),math.radians(pit)
-        fwd=np.array([-math.sin(a)*math.cos(e),math.sin(e),-math.cos(a)*math.cos(e)])  # direção até o observador
+        fwd=np.array([-math.sin(a)*math.cos(e),math.sin(e),-math.cos(a)*math.cos(e)])
         right=np.cross([0,1,0],fwd); right/=np.linalg.norm(right); up=np.cross(fwd,right)
-        for p,c in sorted(F,key=lambda f:f[0].mean(0)@fwd):
-            n=np.cross(p[1]-p[0],p[2]-p[0]); n/=np.linalg.norm(n)+1e-12
-            l=.45+.55*abs(n@np.array([.4,.8,-.45]))
-            d.polygon([((v%2)*W+W/2+q@right*140,(v//2)*Hh+Hh/2+25-q@up*140) for q in p],fill=tuple(int(min(1,k*l)*255) for k in c))
-    img.save(path)
+        L=np.array([.3,.8,-.5]); L/=np.linalg.norm(L); half=L+fwd; half/=np.linalg.norm(half)
+        for p,c,n,ro in sorted(F,key=lambda f:f[0].mean(0)@fwd):
+            if n is None: n=np.cross(p[1]-p[0],p[2]-p[0]); n=n*np.sign(n@fwd+1e-9)
+            n=n/(np.linalg.norm(n)+1e-12)
+            lum=.5+.55*max(n@L,0)+.15*max(n[1],0); spec=(1-ro)*.55*max(n@half,0)**25
+            d.polygon([(((v%2)*W+W/2+q@right*140)*K,((v//2)*Hh+Hh/2+25-q@up*140)*K) for q in p],fill=tuple(int(min(1,k*lum+spec)*255) for k in c))
+    img.resize((W*2,Hh*2),Image.LANCZOS).save(path)
 glb('models/hatch.glb'); render('/tmp/previa.png'); print(sum(map(len,tris.values())),'triângulos')
